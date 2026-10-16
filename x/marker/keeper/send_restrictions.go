@@ -38,7 +38,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's coming from a marker, make sure the withdraw is allowed.
 	admins := types.GetTransferAgents(ctx)
-	if fromMarker, _ := k.GetMarker(ctx, fromAddr); fromMarker != nil {
+	if fromMarker := k.GetMarkerOrNil(ctx, fromAddr); fromMarker != nil {
 		// The only ways to legitimately send from a marker account is to have a transfer agent with
 		// withdraw permissions, or through a feegrant. The only way to have a feegrant from
 		// a marker account is if an admin creates one using the marker module's GrantAllowance endpoint.
@@ -71,7 +71,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's going to a restricted marker, or one that opts in via require_deposit_access, either an admin
 	// (if there is one) or fromAddr (if there isn't an admin) must have deposit access on that marker.
-	toMarker, _ := k.GetMarker(ctx, toAddr)
+	toMarker := k.GetMarkerOrNil(ctx, toAddr)
 	if toMarker != nil && (toMarker.GetMarkerType() == types.MarkerType_RestrictedCoin || toMarker.RequiresDepositAccess()) {
 		if len(admins) > 0 {
 			if err := types.ValidateAtLeastOneAddrHasAccess(toMarker, admins, types.Access_Deposit); err != nil {
