@@ -108,6 +108,9 @@ type Keeper struct {
 
 	// exchangeKeeper is an optional keeper for committing funds to exchange markets.
 	exchangeKeeper types.ExchangeKeeper
+
+	// feeDenom is the denom used to pay fees (should be the same as pioconfig.GetProvConfig().FeeDenom).
+	feeDenom string
 }
 
 // NewKeeper returns a marker keeper. It handles:
@@ -127,6 +130,7 @@ func NewKeeper(
 	ibcTransferServer types.IbcTransferMsgServer,
 	reqAttrBypassAddrs []sdk.AccAddress,
 	checker types.GroupChecker,
+	feeDenom string,
 ) Keeper {
 	addrCodec := types.MarkerAddrKeyCodec
 	pairAddrCodec := collections.PairKeyCodec(addrCodec, addrCodec)
@@ -149,6 +153,7 @@ func NewKeeper(
 		ibcTransferServer:     ibcTransferServer,
 		reqAttrBypassAddrs:    types.NewImmutableAccAddresses(reqAttrBypassAddrs),
 		groupChecker:          checker,
+		feeDenom:              feeDenom,
 
 		markers: collections.NewMap(
 			sb,

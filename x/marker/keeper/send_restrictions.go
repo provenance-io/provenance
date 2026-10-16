@@ -23,7 +23,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 		// But still don't let restricted denoms get sent to the fee collector.
 		if toAddr.Equals(k.feeCollectorAddr) {
 			for _, coin := range amt {
-				if metadatatypes.IsMetadataDenom(coin.Denom) {
+				if coin.Denom == k.feeDenom || metadatatypes.IsMetadataDenom(coin.Denom) {
 					continue
 				}
 				markerAddr := types.MustGetMarkerAddress(coin.Denom)
@@ -97,8 +97,9 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 // validateSendDenom makes sure a send of the given denom is allowed for the given addresses.
 // This is NOT the validation that is needed for the marker Transfer endpoint.
 func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddress, admins []sdk.AccAddress, denom string, toMarker types.MarkerAccountI) error {
+	// If it's the fee denom, assume that it's active and not restricted, and skip reading the marker from state.
 	// If it's a metadata denom (e.g. "nft/<scope id>"), there can't be a marker so we don't care about it here.
-	if metadatatypes.IsMetadataDenom(denom) {
+	if denom == k.feeDenom || metadatatypes.IsMetadataDenom(denom) {
 		return nil
 	}
 
