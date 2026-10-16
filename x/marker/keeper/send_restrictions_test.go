@@ -805,6 +805,81 @@ func TestSendRestrictionFn(t *testing.T) {
 	}
 }
 
+func TestSendRestrictionFnSquattedMarkerAddr(t *testing.T) {
+	// Anyone can create a (non-marker) account at a denom's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not cause the send restriction to block sends of that denom.
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	addr1 := sdk.AccAddress("addr1_______________")
+	addr2 := sdk.AccAddress("addr2_______________")
+	addrFeeCollector := app.MarkerKeeper.GetFeeCollectorAddr()
+	addrMarkerModule := app.MarkerKeeper.GetMarkerModuleAddr()
+
+	squatDenom := "squatteddenom"
+	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
+	for _, denom := range []string{squatDenom, nftDenom} {
+		addr, err := types.MarkerAddress(denom)
+		require.NoError(t, err, "MarkerAddress(%q)", denom)
+		app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccountWithAddress(ctx, addr))
+		_, err = app.MarkerKeeper.GetMarker(ctx, addr)
+		require.Error(t, err, "GetMarker(%q) after planting a non-marker account", denom)
+	}
+
+	tests := []struct {
+		name string
+		ctx  sdk.Context
+		from sdk.AccAddress
+		to   sdk.AccAddress
+		amt  sdk.Coins
+	}{
+		{
+			name: "squatted denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
+		},
+		{
+			name: "squatted nft denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(nftDenom, 1)),
+		},
+		{
+			name: "squatted denoms with another denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1), sdk.NewInt64Coin("otherdenom", 1)),
+		},
+		{
+			name: "squatted denoms to fee collector with bypass",
+			ctx:  types.WithBypass(ctx),
+			from: addr1,
+			to:   addrFeeCollector,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1)),
+		},
+		{
+			name: "squatted denoms from marker module to fee collector",
+			ctx:  ctx,
+			from: addrMarkerModule,
+			to:   addrFeeCollector,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1)),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			newTo, err := app.MarkerKeeper.SendRestrictionFn(tc.ctx, tc.from, tc.to, tc.amt)
+			if assert.NoError(t, err, "SendRestrictionFn error") {
+				assert.Equal(t, tc.to, newTo, "SendRestrictionFn returned address")
+			}
+		})
+	}
+}
+
 func TestBankSendCoinsUsesSendRestrictionFn(t *testing.T) {
 	// This test only checks that the marker SendRestrictionFn is applied during a SendCoins.
 	// Testing of the actual SendRestrictionFn is assumed to be done elsewhere more extensively.
