@@ -23,10 +23,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 		if toAddr.Equals(k.feeCollectorAddr) {
 			for _, coin := range amt {
 				markerAddr := types.MustGetMarkerAddress(coin.Denom)
-				marker, err := k.GetMarker(ctx, markerAddr)
-				if err != nil {
-					return nil, err
-				}
+				marker := k.GetMarkerOrNil(ctx, markerAddr)
 				if marker != nil && marker.GetMarkerType() == types.MarkerType_RestrictedCoin {
 					return nil, fmt.Errorf("cannot send restricted denom %s to the fee collector", coin.Denom)
 				}
@@ -97,10 +94,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 // This is NOT the validation that is needed for the marker Transfer endpoint.
 func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddress, admins []sdk.AccAddress, denom string, toMarker types.MarkerAccountI) error {
 	markerAddr := types.MustGetMarkerAddress(denom)
-	marker, err := k.GetMarker(ctx, markerAddr)
-	if err != nil {
-		return err
-	}
+	marker := k.GetMarkerOrNil(ctx, markerAddr)
 
 	// If there's a marker, it must be active.
 	if marker != nil && marker.GetStatus() != types.StatusActive {
