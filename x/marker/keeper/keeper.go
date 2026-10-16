@@ -219,6 +219,15 @@ func (k Keeper) GetMarker(ctx sdk.Context, address sdk.AccAddress) (types.Marker
 	return nil, nil
 }
 
+// GetMarkerOrNil looks up a marker by a given address, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Anyone can create an account at any address (e.g. with a MsgSend or MsgCreateVestingAccount),
+// including a denom's marker address, so the existence of such an account must not be treated as fatal.
+func (k Keeper) GetMarkerOrNil(ctx sdk.Context, address sdk.AccAddress) types.MarkerAccountI {
+	marker, _ := k.authKeeper.GetAccount(ctx, address).(types.MarkerAccountI)
+	return marker
+}
+
 // SetMarker sets a marker in the auth account store will panic if the marker account is not valid or
 // if the auth module account keeper fails to marshall the account.
 func (k Keeper) SetMarker(ctx sdk.Context, marker types.MarkerAccountI) error {
