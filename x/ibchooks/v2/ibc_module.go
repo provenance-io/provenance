@@ -391,11 +391,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 	if err != nil {
 		return err
 	}
-	marker, err := im.markerHooks.MarkerKeeper.GetMarker(ctx, markerAddress)
-	if err != nil {
-		return err
-	}
-	if marker != nil {
+	if marker := im.markerHooks.MarkerKeeper.GetMarkerOrNil(ctx, markerAddress); marker != nil {
 		return nil
 	}
 
