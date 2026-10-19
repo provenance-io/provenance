@@ -1457,8 +1457,14 @@ func (k Keeper) CreateMarket(ctx sdk.Context, market exchange.Market) (uint32, e
 	}
 
 	marketAddr := exchange.GetMarketAddress(market.MarketId)
-	if k.accountKeeper.HasAccount(ctx, marketAddr) {
-		return 0, fmt.Errorf("market id %d account %s already exists", market.MarketId, marketAddr)
+	acct := k.accountKeeper.GetAccount(ctx, marketAddr)
+	if acct != nil {
+		if _, ok := acct.(*exchange.MarketAccount); ok {
+			return 0, fmt.Errorf("market id %d account %s already exists", market.MarketId, marketAddr)
+		} else if acct.GetSequence() != 0 {
+			// account exists, is not a market, and has been signed for.
+			return 0, fmt.Errorf("account at %s is not a market account (should be market %d)", marketAddr, market.MarketId)
+		}
 	}
 
 	marketAcc := &exchange.MarketAccount{
