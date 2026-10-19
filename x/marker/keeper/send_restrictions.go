@@ -20,11 +20,14 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 	// In some cases, it might not be possible to add a bypass to the context.
 	// If it's from either the Marker or IBC Transfer module accounts, assume proper validation has been done elsewhere.
 	if types.HasBypass(ctx) || fromAddr.Equals(k.markerModuleAddr) || fromAddr.Equals(k.ibcTransferModuleAddr) {
-		// But still don't let restricted denoms get sent to the fee collector.
+		// But still don't let restricted denoms or nfts get sent to the fee collector.
 		if toAddr.Equals(k.feeCollectorAddr) {
 			for _, coin := range amt {
-				if coin.Denom == k.feeDenom || metadatatypes.IsMetadataDenom(coin.Denom) {
+				if coin.Denom == k.feeDenom {
 					continue
+				}
+				if metadatatypes.IsMetadataDenom(coin.Denom) {
+					return nil, fmt.Errorf("cannot send nft %s to the fee collector account", coin.Denom)
 				}
 				markerAddr := types.MustGetMarkerAddress(coin.Denom)
 				marker := k.GetMarkerOrNil(ctx, markerAddr)
@@ -98,8 +101,18 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 // This is NOT the validation that is needed for the marker Transfer endpoint.
 func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddress, admins []sdk.AccAddress, denom string, toMarker types.MarkerAccountI) error {
 	// If it's the fee denom, assume that it's active and not restricted, and skip reading the marker from state.
-	// If it's a metadata denom (e.g. "nft/<scope id>"), there can't be a marker so we don't care about it here.
-	if denom == k.feeDenom || metadatatypes.IsMetadataDenom(denom) {
+	if denom == k.feeDenom {
+		return nil
+	}
+
+	// If it's a metadata denom (e.g. "nft/<scope id>"), we need to make sure it's not getting sent to the fee collector.
+	// Elsewise, there can't be a marker for it, so there's nothing left to check in here.
+	// This exists here instead of its own metadata send restriction function because 1) Such a fn doesn't exist yet,
+	// 2) We need to do most of the checks in here already anyway, and 3) It's less computational work this way.
+	if metadatatypes.IsMetadataDenom(denom) {
+		if toAddr.Equals(k.feeCollectorAddr) {
+			return fmt.Errorf("cannot send nft %s to the fee collector", denom)
+		}
 		return nil
 	}
 
