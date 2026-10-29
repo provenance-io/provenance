@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	vaulttypes "github.com/provlabs/vault/types"
@@ -25,10 +26,12 @@ import (
 
 func TestSendRestrictionFn(t *testing.T) {
 	c := func(amt int64, denom string) sdk.Coin {
-		return sdk.NewInt64Coin(denom, amt)
+		return sdk.Coin{Denom: denom, Amount: sdkmath.NewInt(amt)}
 	}
 	cz := func(coins ...sdk.Coin) sdk.Coins {
-		return sdk.NewCoins(coins...)
+		rv := sdk.Coins(coins)
+		rv.Sort()
+		return rv
 	}
 
 	app := simapp.Setup(t)
@@ -334,6 +337,19 @@ func TestSendRestrictionFn(t *testing.T) {
 			to:     addrFeeCollector,
 			amt:    cz(c(10, feeDenom)),
 			expErr: "",
+		},
+		{
+			name: "ctx with bypass, going to fee collector, invalid denom",
+			ctx:  ctxP(types.WithBypass(ctx)),
+			from: addrOther,
+			to:   addrFeeCollector,
+			amt:  cz(c(10, strings.Repeat("p", 200))),
+		},
+		{
+			name: "invalid denom",
+			from: addrOther,
+			to:   addrOther2,
+			amt:  cz(c(10, strings.Repeat("p", 200))),
 		},
 		{
 			name:   "nft to fee collector with bypass",
@@ -930,7 +946,12 @@ func TestSendRestrictionFn(t *testing.T) {
 			if tc.attrKeeper != nil {
 				kpr = kpr.WithAttrKeeper(tc.attrKeeper.WithParent(app.AttributeKeeper))
 			}
-			newTo, err := kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			var newTo sdk.AccAddress
+			var err error
+			testFunc := func() {
+				newTo, err = kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			}
+			require.NotPanics(t, testFunc, "SendRestrictionFn")
 			if len(tc.expErr) > 0 {
 				assert.EqualError(t, err, tc.expErr, "SendRestrictionFn error")
 			} else {
