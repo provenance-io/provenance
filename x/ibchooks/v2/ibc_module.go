@@ -387,11 +387,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 		return nil
 	}
 
-	markerAddress, err := markertypes.MarkerAddress(ibcDenom)
-	if err != nil {
-		return err
-	}
-	if marker := im.markerHooks.MarkerKeeper.GetMarkerOrNil(ctx, markerAddress); marker != nil {
+	if marker := im.markerHooks.MarkerKeeper.GetMarkerByDenomOrNil(ctx, ibcDenom); marker != nil {
 		return nil
 	}
 
@@ -413,7 +409,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 	)
 	existingSupply := sdk.NewCoin(newMarker.Denom, im.markerHooks.MarkerKeeper.CurrentCirculation(ctx, newMarker))
 	_ = newMarker.SetSupply(newMarker.GetSupply().Add(existingSupply))
-	if err = im.markerHooks.MarkerKeeper.AddMarkerAccount(ctx, newMarker); err != nil {
+	if err := im.markerHooks.MarkerKeeper.AddMarkerAccount(ctx, newMarker); err != nil {
 		return err
 	}
 

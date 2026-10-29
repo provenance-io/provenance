@@ -233,6 +233,17 @@ func (k Keeper) GetMarkerOrNil(ctx sdk.Context, address sdk.AccAddress) types.Ma
 	return marker
 }
 
+// GetMarkerByDenomOrNil looks up a marker by its denom, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Similarly, if there's an error getting the marker address from the denom, this returns nil.
+func (k Keeper) GetMarkerByDenomOrNil(ctx sdk.Context, denom string) types.MarkerAccountI {
+	addr, err := types.MarkerAddress(denom)
+	if err != nil {
+		return nil
+	}
+	return k.GetMarkerOrNil(ctx, addr)
+}
+
 // SetMarker sets a marker in the auth account store will panic if the marker account is not valid or
 // if the auth module account keeper fails to marshall the account.
 func (k Keeper) SetMarker(ctx sdk.Context, marker types.MarkerAccountI) error {

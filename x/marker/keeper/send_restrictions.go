@@ -29,8 +29,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 				if metadatatypes.IsMetadataDenom(coin.Denom) {
 					return nil, fmt.Errorf("cannot send nft %s to the fee collector account", coin.Denom)
 				}
-				markerAddr := types.MustGetMarkerAddress(coin.Denom)
-				marker := k.GetMarkerOrNil(ctx, markerAddr)
+				marker := k.GetMarkerByDenomOrNil(ctx, coin.Denom)
 				if marker != nil && marker.GetMarkerType() == types.MarkerType_RestrictedCoin {
 					return nil, fmt.Errorf("cannot send restricted denom %s to the fee collector", coin.Denom)
 				}
@@ -121,8 +120,11 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 		return nil
 	}
 
-	markerAddr := types.MustGetMarkerAddress(denom)
-	marker := k.GetMarkerOrNil(ctx, markerAddr)
+	var marker types.MarkerAccountI
+	markerAddr, err := types.MarkerAddress(denom)
+	if err == nil {
+		marker = k.GetMarkerOrNil(ctx, markerAddr)
+	}
 
 	// If there's a marker, it must be active.
 	if marker != nil && marker.GetStatus() != types.StatusActive {
