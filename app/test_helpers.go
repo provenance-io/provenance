@@ -242,6 +242,14 @@ func genesisStateWithValSet(t *testing.T,
 	stakingGenesis := stakingtypes.NewGenesisState(stakingtypes.DefaultParams(), validators, delegations)
 	genesisState[stakingtypes.ModuleName] = app.AppCodec().MustMarshalJSON(stakingGenesis)
 
+	// Turn off inflation. The mint denom is the bond denom (stake), but only the fee denom
+	// can be sent to the fee collector, so minting anything each block would fail.
+	mintParams := minttypes.DefaultParams()
+	mintParams.InflationMax = sdkmath.LegacyZeroDec()
+	mintParams.InflationMin = sdkmath.LegacyZeroDec()
+	mintGenesis := minttypes.NewGenesisState(minttypes.NewMinter(sdkmath.LegacyZeroDec(), sdkmath.LegacyZeroDec()), mintParams)
+	genesisState[minttypes.ModuleName] = app.AppCodec().MustMarshalJSON(mintGenesis)
+
 	totalSupply := sdk.NewCoins()
 	for _, b := range balances {
 		// add genesis acc tokens to total supply

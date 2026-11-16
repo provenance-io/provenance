@@ -565,6 +565,7 @@ func New(
 		app.BankKeeper, app.AuthzKeeper, app.FeeGrantKeeper,
 		app.AttributeKeeper, app.NameKeeper, app.TransferKeeper,
 		markerReqAttrBypassAddrs, NewGroupCheckerFunc(app.GroupKeeper),
+		pioconfig.GetProvConfig().FeeDenom,
 	)
 
 	app.MarkerKeeper = &markerKeeper

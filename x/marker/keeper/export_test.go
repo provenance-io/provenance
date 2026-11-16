@@ -29,6 +29,11 @@ func (k Keeper) GetFeeCollectorAddr() sdk.AccAddress {
 	return k.feeCollectorAddr
 }
 
+// GetDistModuleAddr is a TEST ONLY exposure of the distModuleAddr value.
+func (k Keeper) GetDistModuleAddr() sdk.AccAddress {
+	return k.distModuleAddr
+}
+
 // CanForceTransferFrom is a TEST ONLY exposure of the canForceTransferFrom value.
 func (k Keeper) CanForceTransferFrom(ctx sdk.Context, from sdk.AccAddress) bool {
 	return k.canForceTransferFrom(ctx, from)

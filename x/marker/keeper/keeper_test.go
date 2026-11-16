@@ -3300,7 +3300,7 @@ func TestBypassAddrsLocked(t *testing.T) {
 	var feegrantKeeper = feegrantkeeper.Keeper{}
 	storeService := runtime.NewKVStoreService(storetypes.NewKVStoreKey("marker"))
 	cdc := simapp.MakeTestEncodingConfig(t).Marshaler
-	mk := markerkeeper.NewKeeper(cdc, storeService, nil, &dummyBankKeeper{}, nil, feegrantKeeper, nil, nil, nil, addrs, nil)
+	mk := markerkeeper.NewKeeper(cdc, storeService, nil, &dummyBankKeeper{}, nil, feegrantKeeper, nil, nil, nil, addrs, nil, "whatever")
 
 	// Now that the keeper has been created using the provided addresses, change the first byte of
 	// the first address to something else. Then, get the addresses back from the keeper and make

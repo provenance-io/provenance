@@ -13,6 +13,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 
@@ -93,6 +94,8 @@ type Keeper struct {
 
 	feeCollectorAddr sdk.AccAddress
 
+	distModuleAddr sdk.AccAddress
+
 	// Used to transfer the ibc marker
 	ibcTransferServer types.IbcTransferMsgServer
 
@@ -108,6 +111,9 @@ type Keeper struct {
 
 	// exchangeKeeper is an optional keeper for committing funds to exchange markets.
 	exchangeKeeper types.ExchangeKeeper
+
+	// feeDenom is the denom used to pay fees (should be the same as pioconfig.GetProvConfig().FeeDenom).
+	feeDenom string
 }
 
 // NewKeeper returns a marker keeper. It handles:
@@ -127,6 +133,7 @@ func NewKeeper(
 	ibcTransferServer types.IbcTransferMsgServer,
 	reqAttrBypassAddrs []sdk.AccAddress,
 	checker types.GroupChecker,
+	feeDenom string,
 ) Keeper {
 	addrCodec := types.MarkerAddrKeyCodec
 	pairAddrCodec := collections.PairKeyCodec(addrCodec, addrCodec)
@@ -146,9 +153,11 @@ func NewKeeper(
 		markerModuleAddr:      authtypes.NewModuleAddress(types.CoinPoolName),
 		ibcTransferModuleAddr: authtypes.NewModuleAddress(ibctypes.ModuleName),
 		feeCollectorAddr:      authtypes.NewModuleAddress(authtypes.FeeCollectorName),
+		distModuleAddr:        authtypes.NewModuleAddress(distributiontypes.ModuleName),
 		ibcTransferServer:     ibcTransferServer,
 		reqAttrBypassAddrs:    types.NewImmutableAccAddresses(reqAttrBypassAddrs),
 		groupChecker:          checker,
+		feeDenom:              feeDenom,
 
 		markers: collections.NewMap(
 			sb,

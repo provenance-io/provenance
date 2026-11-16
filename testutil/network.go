@@ -11,6 +11,7 @@ import (
 	cmtrand "github.com/cometbft/cometbft/libs/rand"
 
 	"cosmossdk.io/log"
+	sdkmath "cosmossdk.io/math"
 	pruningtypes "cosmossdk.io/store/pruning/types"
 
 	dbm "github.com/cosmos/cosmos-db"
@@ -24,6 +25,7 @@ import (
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 
 	provenanceapp "github.com/provenance-io/provenance/app"
 )
@@ -53,6 +55,15 @@ func DefaultTestNetworkConfig() testnet.Config {
 	tempApp := provenanceapp.New(log.NewNopLogger(), dbm.NewMemDB(), nil, true, simtestutil.NewAppOptionsWithFlagHome(tempDir))
 	encCfg := tempApp.GetEncodingConfig()
 
+	// Turn off inflation. The mint denom is the bond denom (stake), but only the fee denom
+	// can be sent to the fee collector, so minting anything each block would fail.
+	genState := tempApp.DefaultGenesis()
+	mintParams := minttypes.DefaultParams()
+	mintParams.InflationMax = sdkmath.LegacyZeroDec()
+	mintParams.InflationMin = sdkmath.LegacyZeroDec()
+	mintGenesis := minttypes.NewGenesisState(minttypes.NewMinter(sdkmath.LegacyZeroDec(), sdkmath.LegacyZeroDec()), mintParams)
+	genState[minttypes.ModuleName] = encCfg.Marshaler.MustMarshalJSON(mintGenesis)
+
 	return testnet.Config{
 		Codec:             encCfg.Marshaler,
 		TxConfig:          encCfg.TxConfig,
@@ -60,7 +71,7 @@ func DefaultTestNetworkConfig() testnet.Config {
 		InterfaceRegistry: encCfg.InterfaceRegistry,
 		AccountRetriever:  authtypes.AccountRetriever{},
 		AppConstructor:    NewAppConstructor(),
-		GenesisState:      tempApp.DefaultGenesis(),
+		GenesisState:      genState,
 		TimeoutCommit:     500 * time.Millisecond,
 		ChainID:           "chain-" + cmtrand.NewRand().Str(6),
 		NumValidators:     4,
