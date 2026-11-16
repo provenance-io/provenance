@@ -1023,6 +1023,7 @@ func (app *App) setAnteHandler() {
 			FlatFeesKeeper:      app.FlatFeesKeeper,
 			CircuitKeeper:       &app.CircuitKeeper,
 			SigGasConsumer:      ante.DefaultSigVerificationGasConsumer,
+			FeeDenom:            pioconfig.GetProvConfig().FeeDenom,
 		})
 	if err != nil {
 		panic(err)

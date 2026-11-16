@@ -9,7 +9,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/signing"
 
 	"github.com/provenance-io/provenance/internal/antewrapper"
-	"github.com/provenance-io/provenance/internal/pioconfig"
 	flatfeestypes "github.com/provenance-io/provenance/x/flatfees/types"
 )
 
@@ -47,34 +46,56 @@ func (s *AnteTestSuite) TestFlatFeeSetupDecorator_IgnoresMinGasPrice() {
 
 func (s *AnteTestSuite) TestFlatFeeSetupDecorator_NonCheckTxPassesAllChecks() {
 	antehandler := setUpApp(s, false, "bananas", 100)
-	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 150), sdk.NewInt64Coin(NHash, 88)))
+	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin("bananas", 150)))
 
-	// antehandler should not error since we do not check anything in DeliverTx
 	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, false)
 	s.Require().NoError(err, "antehandler")
 }
 
+func (s *AnteTestSuite) TestFlatFeeSetupDecorator_NonCheckTxExtraDenom() {
+	antehandler := setUpApp(s, false, "bananas", 100)
+	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin("bananas", 150), sdk.NewInt64Coin(NHash, 88)))
+
+	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, false)
+	s.Require().EqualError(err, "fee \"150bananas,88nhash\" can only contain bananas: invalid coins", "antehandler")
+}
+
 func (s *AnteTestSuite) TestFlatFeeSetupDecorator_SimulatingPassesAllChecks() {
 	antehandler := setUpApp(s, true, "bananas", 100)
-	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 150), sdk.NewInt64Coin(NHash, 88)))
+	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin("bananas", 150)))
 
-	// antehandler should not error since we do not check anything in Simulate
 	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, true)
 	s.Require().NoError(err, "antehandler")
 }
 
-func (s *AnteTestSuite) TestFlatFeeSetupDecorator_WrongDenomOnlyMsg() {
-	antehandler := setUpApp(s, true, NHash, 100)
-	pioconfig.SetProvConfig(sdk.DefaultBondDenom)
-	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin("steak", 10000)))
-	ctx := s.ctxWithFlatFeeGasMeter().WithChainID("test-chain")
+func (s *AnteTestSuite) TestFlatFeeSetupDecorator_SimulateExtraZeroCoin() {
+	antehandler := setUpApp(s, false, "bananas", 100)
+	cz := make(sdk.Coins, 2)
+	cz[0] = sdk.NewInt64Coin("apples", 0)
+	cz[1] = sdk.NewInt64Coin("bananas", 150)
+	tx, _ := createTestTx(s, cz)
 
-	_, err := antehandler(ctx, tx, false)
-	// Example error: "fee required: \"100nhash\", fee provided: \"10000steak\": insufficient fee"
-	s.Require().Error(err, "antehandler")
-	s.Assert().ErrorContains(err, `fee required: "100nhash"`)
-	s.Assert().ErrorContains(err, `fee provided: "10000steak"`)
-	s.Assert().ErrorContains(err, `insufficient fee`)
+	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, true)
+	s.Require().NoError(err, "antehandler")
+}
+
+func (s *AnteTestSuite) TestFlatFeeSetupDecorator_DeliverExtraZeroCoin() {
+	antehandler := setUpApp(s, false, "bananas", 100)
+	cz := make(sdk.Coins, 2)
+	cz[0] = sdk.NewInt64Coin("apples", 0)
+	cz[1] = sdk.NewInt64Coin("bananas", 150)
+	tx, _ := createTestTx(s, cz)
+
+	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, false)
+	s.Require().NoError(err, "antehandler")
+}
+
+func (s *AnteTestSuite) TestFlatFeeSetupDecorator_SimulateExtraDenom() {
+	antehandler := setUpApp(s, false, "bananas", 100)
+	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin("bananas", 150), sdk.NewInt64Coin(NHash, 88)))
+
+	_, err := antehandler(s.ctxWithFlatFeeGasMeter(), tx, true)
+	s.Require().EqualError(err, "fee \"150bananas,88nhash\" can only contain bananas: invalid coins", "antehandler")
 }
 
 func (s *AnteTestSuite) TestFlatFeeSetupDecorator_WrongDenom() {
@@ -83,11 +104,7 @@ func (s *AnteTestSuite) TestFlatFeeSetupDecorator_WrongDenom() {
 	ctx := s.ctxWithFlatFeeGasMeter().WithChainID("test-chain")
 
 	_, err := antehandler(ctx, tx, false)
-	// Example error: "fee required: \"100stake\", fee provided: \"190500200nhash\": insufficient fee"
-	s.Require().Error(err, "antehandler")
-	s.Assert().ErrorContains(err, `fee required: "100stake"`)
-	s.Assert().ErrorContains(err, `fee provided: "190500200nhash"`)
-	s.Assert().ErrorContains(err, `insufficient fee`)
+	s.Require().EqualError(err, "fee \"190500200nhash\" can only contain "+sdk.DefaultBondDenom+": invalid coins")
 }
 
 func createTestTx(s *AnteTestSuite, feeAmount sdk.Coins) (signing.Tx, sdk.AccountI) {
@@ -131,7 +148,7 @@ func setUpApp(s *AnteTestSuite, checkTx bool, additionalFeeCoinDenom string, add
 
 	// setup NewFlatFeeSetupDecorator
 	s.Require().NoError(err, "flatfees SetParams")
-	mfd := antewrapper.NewFlatFeeSetupDecorator()
+	mfd := antewrapper.NewFlatFeeSetupDecorator(additionalFeeCoinDenom)
 	antehandler := sdk.ChainAnteDecorators(mfd)
 	return antehandler
 }

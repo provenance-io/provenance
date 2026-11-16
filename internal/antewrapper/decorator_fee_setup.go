@@ -4,14 +4,17 @@ import (
 	"fmt"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 )
 
 // FlatFeeSetupDecorator is an AnteHandler that calculates costs for the msgs, and ensures a sufficient fee is provided.
-type FlatFeeSetupDecorator struct{}
+type FlatFeeSetupDecorator struct {
+	feeDenom string
+}
 
 // NewFlatFeeSetupDecorator creates a new FlatFeeSetupDecorator instance.
-func NewFlatFeeSetupDecorator() FlatFeeSetupDecorator {
-	return FlatFeeSetupDecorator{}
+func NewFlatFeeSetupDecorator(feeDenom string) FlatFeeSetupDecorator {
+	return FlatFeeSetupDecorator{feeDenom: feeDenom}
 }
 
 // AnteHandle implements the ante handler logic for FlatFeeSetupDecorator.
@@ -19,6 +22,18 @@ func (d FlatFeeSetupDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate b
 	feeTx, err := GetFeeTx(tx)
 	if err != nil {
 		return ctx, err
+	}
+
+	// Make sure the fee is either empty or has only the fee denom in it.
+	feeProvided := feeTx.GetFee()
+	for _, coin := range feeProvided {
+		// Allow zero-value coins since some wallets send them and they don't hurt anything.
+		if !coin.IsNil() && coin.IsZero() {
+			continue
+		}
+		if coin.Denom != d.feeDenom {
+			return ctx, sdkerrors.ErrInvalidCoins.Wrapf("fee %q can only contain %s", feeProvided, d.feeDenom)
+		}
 	}
 
 	gasMeter, err := GetFlatFeeGasMeter(ctx)
@@ -31,7 +46,6 @@ func (d FlatFeeSetupDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate b
 	if err != nil {
 		return ctx, fmt.Errorf("could not calculate msg costs: %w", err)
 	}
-	feeProvided := feeTx.GetFee()
 	gasMeter.adjustCostsForUnitTests(ctx.ChainID(), feeProvided)
 
 	// Make sure the fee provided is enough. There's a chance that costs/fees are added during the execution

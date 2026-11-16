@@ -25,6 +25,7 @@ type HandlerOptions struct {
 	FeegrantKeeper      FeegrantKeeper
 	FlatFeesKeeper      FlatFeesKeeper
 	TxSigningHandlerMap *txsigning.HandlerMap
+	FeeDenom            string
 
 	// Optionals. Leave as nil to use the defaults.
 
@@ -52,6 +53,9 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 	if options.TxSigningHandlerMap == nil {
 		return nil, sdkerrors.ErrLogic.Wrap("tx signing handler map is required for ante builder")
 	}
+	if len(options.FeeDenom) == 0 {
+		return nil, sdkerrors.ErrLogic.Wrap("fee denom is required for ante builder")
+	}
 
 	var sigGasConsumer = options.SigGasConsumer
 	if sigGasConsumer == nil {
@@ -69,7 +73,7 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 	decorators := []sdk.AnteDecorator{
 		NewProvSetUpContextDecorator(options.FlatFeesKeeper), // outermost AnteDecorator. SetUpContext must be called first
 		circuitante.NewCircuitBreakerDecorator(options.CircuitKeeper),
-		NewFlatFeeSetupDecorator(),
+		NewFlatFeeSetupDecorator(options.FeeDenom),
 		cosmosante.NewExtensionOptionsDecorator(options.ExtensionOptionChecker),
 		cosmosante.NewValidateBasicDecorator(),
 		cosmosante.NewTxTimeoutHeightDecorator(),
