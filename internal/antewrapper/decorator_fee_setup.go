@@ -5,6 +5,8 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+
+	"github.com/provenance-io/provenance/internal/pioconfig"
 )
 
 // FlatFeeSetupDecorator is an AnteHandler that calculates costs for the msgs, and ensures a sufficient fee is provided.
@@ -31,7 +33,8 @@ func (d FlatFeeSetupDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate b
 		if !coin.IsNil() && coin.IsZero() {
 			continue
 		}
-		if coin.Denom != d.feeDenom {
+		// Full-app simulations use SDK operations that pay fees in random denoms, so allow anything for sims.
+		if coin.Denom != d.feeDenom && ctx.ChainID() != pioconfig.SimAppChainID {
 			return ctx, sdkerrors.ErrInvalidCoins.Wrapf("fee %q can only contain %s", feeProvided, d.feeDenom)
 		}
 	}

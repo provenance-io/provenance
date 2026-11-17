@@ -267,6 +267,30 @@ func TestSendRestrictionFn(t *testing.T) {
 			expErr: "",
 		},
 		{
+			name:   "non-fee denom to fee collector on sim chain",
+			ctx:    ctxP(ctx.WithChainID(pioconfig.SimAppChainID)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: "",
+		},
+		{
+			name:   "non-fee denom to distribution on sim chain",
+			ctx:    ctxP(ctx.WithChainID(pioconfig.SimAppChainID)),
+			from:   addrOther,
+			to:     addrDist,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: "",
+		},
+		{
+			name:   "non-fee denom to fee collector on other chain",
+			ctx:    ctxP(ctx.WithChainID("pio-mainnet-1")),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, "unknowncoin")),
+			expErr: nonFeeDenomErr("unknowncoin"),
+		},
+		{
 			name: "restricted to fee collector from normal account",
 			// include a transfer agent just to make sure that doesn't bypass anything.
 			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),

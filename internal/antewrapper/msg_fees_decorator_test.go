@@ -9,6 +9,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/auth/signing"
 
 	"github.com/provenance-io/provenance/internal/antewrapper"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	flatfeestypes "github.com/provenance-io/provenance/x/flatfees/types"
 )
 
@@ -105,6 +106,15 @@ func (s *AnteTestSuite) TestFlatFeeSetupDecorator_WrongDenom() {
 
 	_, err := antehandler(ctx, tx, false)
 	s.Require().EqualError(err, "fee \"190500200nhash\" can only contain "+sdk.DefaultBondDenom+": invalid coins")
+}
+
+func (s *AnteTestSuite) TestFlatFeeSetupDecorator_WrongDenomOnSimChain() {
+	antehandler := setUpApp(s, true, sdk.DefaultBondDenom, 100)
+	tx, _ := createTestTx(s, sdk.NewCoins(sdk.NewInt64Coin(NHash, 190500200)))
+	ctx := s.ctxWithFlatFeeGasMeter().WithChainID(pioconfig.SimAppChainID)
+
+	_, err := antehandler(ctx, tx, false)
+	s.Require().NoError(err, "antehandler")
 }
 
 func createTestTx(s *AnteTestSuite, feeAmount sdk.Coins) (signing.Tx, sdk.AccountI) {

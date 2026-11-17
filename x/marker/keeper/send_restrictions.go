@@ -8,6 +8,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	"github.com/provenance-io/provenance/x/marker/types"
 )
@@ -17,7 +18,8 @@ var _ banktypes.SendRestrictionFn = Keeper{}.SendRestrictionFn
 func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.AccAddress, amt sdk.Coins) (sdk.AccAddress, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
 	// No matter what, the fee collector and distribution modules can only receive nhash.
-	if toAddr.Equals(k.feeCollectorAddr) || toAddr.Equals(k.distModuleAddr) {
+	// Full-app simulations use SDK operations that pay fees in random denoms, so allow anything for sims.
+	if (toAddr.Equals(k.feeCollectorAddr) || toAddr.Equals(k.distModuleAddr)) && ctx.ChainID() != pioconfig.SimAppChainID {
 		// An empty amt is also allowed here.
 		for _, coin := range amt {
 			if coin.Denom != k.feeDenom {
