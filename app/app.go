@@ -212,6 +212,7 @@ var (
 		triggertypes.ModuleName:   nil,
 		metadatatypes.ModuleName:  {authtypes.Minter, authtypes.Burner},
 		nft.ModuleName:            nil,
+		exchange.ModuleName:       nil,
 	}
 )
 
@@ -558,6 +559,7 @@ func New(
 		authtypes.NewModuleAddress(distrtypes.ModuleName),          // Allow fee denoms to be restricted coins.
 		authtypes.NewModuleAddress(stakingtypes.BondedPoolName),    // Allow bond denom to be a restricted coin.
 		authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName), // Allow bond denom to be a restricted coin.
+		authtypes.NewModuleAddress(exchange.ModuleName),            // Allow collecting exchange fees in restricted coins.
 	}
 
 	markerKeeper := markerkeeper.NewKeeper(

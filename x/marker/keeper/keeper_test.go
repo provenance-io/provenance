@@ -3085,6 +3085,7 @@ func TestReqAttrBypassAddrs(t *testing.T) {
 		distrtypes.ModuleName,
 		stakingtypes.BondedPoolName,
 		stakingtypes.NotBondedPoolName,
+		exchange.ModuleName,
 	}
 
 	incByte := func(b byte) byte {

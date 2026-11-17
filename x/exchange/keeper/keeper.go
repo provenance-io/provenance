@@ -16,6 +16,7 @@ import (
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/cosmos/gogoproto/proto"
 
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/x/exchange"
 )
 
@@ -266,10 +267,8 @@ func (k Keeper) CollectFee(ctx sdk.Context, marketID uint32, payer sdk.AccAddres
 	if err := k.bankKeeper.SendCoins(ctx, payer, marketAddr, fee); err != nil {
 		return fmt.Errorf("error transferring %s from %s to market %d: %w", fee, payer, marketID, err)
 	}
-	if !exchangeSplit.IsZero() {
-		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, exchangeSplit); err != nil {
-			return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeSplit, fee, marketID, err)
-		}
+	if err := k.sendExchangeSplit(ctx, marketAddr, exchangeSplit); err != nil {
+		return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeSplit, fee, marketID, err)
 	}
 
 	return nil
@@ -306,11 +305,35 @@ func (k Keeper) CollectFees(ctx sdk.Context, marketID uint32, inputs []banktypes
 	if err := k.bankKeeper.InputOutputCoinsProv(ctx, inputs, outputs); err != nil {
 		return fmt.Errorf("error collecting fees for market %d: %w", marketID, err)
 	}
-	if !exchangeAmt.IsZero() {
-		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, exchangeAmt); err != nil {
-			return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeAmt, feeAmt, marketID, err)
+	if err := k.sendExchangeSplit(ctx, marketAddr, exchangeAmt); err != nil {
+		return fmt.Errorf("error collecting exchange fee %s (based off %s) from market %d: %w", exchangeAmt, feeAmt, marketID, err)
+	}
+
+	return nil
+}
+
+// sendExchangeSplit transfers the exchange's cut of some fees out of the market account.
+// The fee denom goes to the fee collector, and everything else goes to the exchange module account.
+func (k Keeper) sendExchangeSplit(ctx sdk.Context, marketAddr sdk.AccAddress, amt sdk.Coins) error {
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
+	var toFeeCollector, toExchange sdk.Coins
+	for _, coin := range amt {
+		if coin.Denom == feeDenom {
+			toFeeCollector = append(toFeeCollector, coin)
+		} else {
+			toExchange = append(toExchange, coin)
 		}
 	}
 
+	if !toFeeCollector.IsZero() {
+		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, k.feeCollectorName, toFeeCollector); err != nil {
+			return err
+		}
+	}
+	if !toExchange.IsZero() {
+		if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, marketAddr, exchange.ModuleName, toExchange); err != nil {
+			return err
+		}
+	}
 	return nil
 }
