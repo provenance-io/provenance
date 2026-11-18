@@ -458,7 +458,7 @@ type MsgFillBidsRequest struct {
 	// total_assets are the things that the seller wishes to sell.
 	// It must be the sum of all bid order assets.
 	TotalAssets github_com_cosmos_cosmos_sdk_types.Coins `protobuf:"bytes,3,rep,name=total_assets,json=totalAssets,proto3,castrepeated=github.com/cosmos/cosmos-sdk/types.Coins" json:"total_assets"`
-	// bid_order_ids are the ids of the bid orders that you are trying to fill.
+	// bid_order_ids are the ids of the bid orders that you are trying to fill (up to 250).
 	// All ids must be for bid orders, and must be in the same market as the market_id.
 	BidOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=bid_order_ids,json=bidOrderIds,proto3" json:"bid_order_ids,omitempty"`
 	// seller_settlement_flat_fee is the flat fee for sellers that will be charged for this settlement.
@@ -589,7 +589,7 @@ type MsgFillAsksRequest struct {
 	// total_price is the total amount being spent on some assets.
 	// It must be the sum of all ask order prices.
 	TotalPrice types.Coin `protobuf:"bytes,3,opt,name=total_price,json=totalPrice,proto3" json:"total_price"`
-	// ask_order_ids are the ids of the ask orders that you are trying to fill.
+	// ask_order_ids are the ids of the ask orders that you are trying to fill (up to 250).
 	// All ids must be for ask orders, and must be in the same market as the market_id.
 	AskOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=ask_order_ids,json=askOrderIds,proto3" json:"ask_order_ids,omitempty"`
 	// buyer_settlement_fees are the fees (both flat and proportional) that the buyer will pay (in addition to the price)
@@ -717,9 +717,9 @@ type MsgMarketSettleRequest struct {
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
 	// market_id is the numerical identifier of the market requesting this settlement.
 	MarketId uint32 `protobuf:"varint,2,opt,name=market_id,json=marketId,proto3" json:"market_id,omitempty"`
-	// ask_order_ids are the ask orders being filled.
+	// ask_order_ids are the ask orders being filled (250 max).
 	AskOrderIds []uint64 `protobuf:"varint,3,rep,packed,name=ask_order_ids,json=askOrderIds,proto3" json:"ask_order_ids,omitempty"`
-	// bid_order_ids are the bid orders being filled.
+	// bid_order_ids are the bid orders being filled (250 max).
 	BidOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=bid_order_ids,json=bidOrderIds,proto3" json:"bid_order_ids,omitempty"`
 	// expect_partial is whether to expect an order to only be partially filled. Set to true to indicate that either
 	// the last ask order, or last bid order will be partially filled by this settlement. Set to false to indicate

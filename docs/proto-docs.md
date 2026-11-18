@@ -1714,7 +1714,7 @@ MsgFillAsksRequest is a request message for the FillAsks endpoint.
 | `buyer` | [string](#string) |  | buyer is the address of the account attempting to buy some assets. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market with the asks to fill. All ask orders being filled must be in this market. |
 | `total_price` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | total_price is the total amount being spent on some assets. It must be the sum of all ask order prices. |
-| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ids of the ask orders that you are trying to fill. All ids must be for ask orders, and must be in the same market as the market_id. |
+| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ids of the ask orders that you are trying to fill (up to 250). All ids must be for ask orders, and must be in the same market as the market_id. |
 | `buyer_settlement_fees` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) | repeated | buyer_settlement_fees are the fees (both flat and proportional) that the buyer will pay (in addition to the price) for this settlement. |
 | `bid_order_creation_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | bid_order_creation_fee is the fee that is being paid to create this order (which is immediately then settled). |
 
@@ -1744,7 +1744,7 @@ MsgFillBidsRequest is a request message for the FillBids endpoint.
 | `seller` | [string](#string) |  | seller is the address of the account with the assets to sell. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market with the bids to fill. All bid orders being filled must be in this market. |
 | `total_assets` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) | repeated | total_assets are the things that the seller wishes to sell. It must be the sum of all bid order assets. |
-| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the ids of the bid orders that you are trying to fill. All ids must be for bid orders, and must be in the same market as the market_id. |
+| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the ids of the bid orders that you are trying to fill (up to 250). All ids must be for bid orders, and must be in the same market as the market_id. |
 | `seller_settlement_flat_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | seller_settlement_flat_fee is the flat fee for sellers that will be charged for this settlement. |
 | `ask_order_creation_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | ask_order_creation_fee is the fee that is being paid to create this order (which is immediately then settled). |
 
@@ -2043,8 +2043,8 @@ MsgMarketSettleRequest is a request message for the MarketSettle endpoint.
 | ----- | ---- | ----- | ----------- |
 | `admin` | [string](#string) |  | admin is the account with "settle" permission requesting this settlement. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market requesting this settlement. |
-| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ask orders being filled. |
-| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the bid orders being filled. |
+| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ask orders being filled (250 max). |
+| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the bid orders being filled (250 max). |
 | `expect_partial` | [bool](#bool) |  | expect_partial is whether to expect an order to only be partially filled. Set to true to indicate that either the last ask order, or last bid order will be partially filled by this settlement. Set to false to indicate that all provided orders will be filled in full during this settlement. |
 
 
