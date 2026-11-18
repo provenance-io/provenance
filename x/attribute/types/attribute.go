@@ -19,6 +19,11 @@ import (
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
+// maxNumberLen is the max length that an int or float attribute value can be.
+// 250 was arbitrarily chosen to hopefully be long enough to not cause problems,
+// but short enough to limit processing.
+const maxNumberLen = 250
+
 // NewAttribute creates a new instance of an Attribute
 func NewAttribute(name string, address string, attrType AttributeType, value []byte, expirationDate *time.Time, concreteType string) Attribute {
 	// Ensure string type values are trimmed.
@@ -169,6 +174,9 @@ func isValidURI(value []byte) bool {
 // Ensure a byte array is a string that can be converted to an base-10 big.Int.
 func isValidInt(value []byte) bool {
 	s := strings.TrimSpace(string(value))
+	if len(s) > maxNumberLen {
+		return false
+	}
 	_, ok := new(big.Int).SetString(s, 10)
 	return ok
 }
@@ -176,6 +184,9 @@ func isValidInt(value []byte) bool {
 // Ensure a byte array is a string that can be converted to big.Float.
 func isValidFloat(value []byte) bool {
 	s := strings.TrimSpace(string(value))
+	if len(s) > maxNumberLen {
+		return false
+	}
 	_, ok := new(big.Float).SetString(s)
 	return ok
 }
