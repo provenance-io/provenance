@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sdkmath "cosmossdk.io/math"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/testutil/assertions"
@@ -206,6 +207,14 @@ func TestOrderTypesAndBytes(t *testing.T) {
 }
 
 func TestValidateOrderIDs(t *testing.T) {
+	makeOrderIDs := func(count int) []uint64 {
+		rv := make([]uint64, count)
+		for i := range rv {
+			rv[i] = uint64(i + 1)
+		}
+		return rv
+	}
+
 	tests := []struct {
 		name     string
 		field    string
@@ -247,6 +256,18 @@ func TestValidateOrderIDs(t *testing.T) {
 			field:    "testfieldname",
 			orderIDs: []uint64{1, 2, 3, 1, 4, 5, 5, 6, 7, 3, 8, 9},
 			expErr:   "duplicate testfieldname order ids provided: [1 5 3]",
+		},
+		{
+			name:     "too many order ids",
+			field:    "othertestfield",
+			orderIDs: makeOrderIDs(maxOrderCount + 1),
+			expErr: fmt.Sprintf("too many othertestfield order ids provided (%d max, but %d provided)",
+				maxOrderCount, maxOrderCount+1),
+		},
+		{
+			name:     "max number of order ids",
+			field:    "othertestfield",
+			orderIDs: makeOrderIDs(maxOrderCount),
 		},
 	}
 
