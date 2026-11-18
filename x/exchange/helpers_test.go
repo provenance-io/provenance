@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sdkmath "cosmossdk.io/math"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/testutil/assertions"
@@ -280,6 +281,12 @@ func TestIntersectionUint64(t *testing.T) {
 		{name: "three three one same", a: []uint64{1, 2, 3}, b: []uint64{4, 5, 1}, exp: []uint64{1}},
 		{name: "three three two same", a: []uint64{1, 2, 3}, b: []uint64{3, 4, 2}, exp: []uint64{2, 3}},
 		{name: "three three all same diff order", a: []uint64{1, 2, 3, 2, 1}, b: []uint64{2, 1, 1, 1, 2, 3, 1}, exp: []uint64{1, 2, 3}},
+		{name: "10 and 1, no dups", a: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, b: []uint64{11}, exp: nil},
+		{name: "10 and 1, one dups", a: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, b: []uint64{5}, exp: []uint64{5}},
+		{name: "1 and 10, no dups", a: []uint64{11}, b: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, exp: nil},
+		{name: "1 and 10, one dups", a: []uint64{4}, b: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, exp: []uint64{4}},
+		{name: "6 and 6, same, diff order", a: []uint64{1, 2, 3, 4, 6, 5}, b: []uint64{6, 5, 4, 3, 2, 1}, exp: []uint64{1, 2, 3, 4, 6, 5}},
+		{name: "6 and 6, 2 same", a: []uint64{1, 2, 3, 4, 6, 5}, b: []uint64{8, 7, 6, 9, 3, 10}, exp: []uint64{3, 6}},
 	}
 
 	for _, tc := range tests {

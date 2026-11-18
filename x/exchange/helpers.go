@@ -41,7 +41,30 @@ func ContainsUint64(vals []uint64, toFind uint64) bool {
 
 // IntersectionUint64 returns each uint64 that is in both lists.
 func IntersectionUint64(a, b []uint64) []uint64 {
-	return intersection(a, b, EqualsUint64)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(a)+len(b) < 10 {
+		return intersection(a, b, EqualsUint64)
+	}
+
+	// With 10 or more total entries, use a map of the b items for easier lookup.
+	// The output from this should be the same as the output from intersection(a, b, EqualsUint64),
+	// it's just that this takes less processing (but more memory).
+	bMap := make(map[uint64]struct{})
+	for _, bVal := range b {
+		bMap[bVal] = struct{}{}
+	}
+	rvMap := make(map[uint64]struct{})
+	var rv []uint64
+	for _, aVal := range a {
+		if _, alreadyInRV := rvMap[aVal]; alreadyInRV {
+			continue
+		}
+		if _, found := bMap[aVal]; found {
+			rv = append(rv, aVal)
+			rvMap[aVal] = struct{}{}
+		}
+	}
+	return rv
 }
 
 // ContainsString returns true if the string to find is in the vals slice.
