@@ -688,10 +688,10 @@ func (s *CmdTestSuite) TestCmdQueryParams() {
   denom_splits: []
   fee_accept_payment_flat:
   - amount: "8000000000"
-    denom: nhash
+    denom: ` + s.feeDenom + `
   fee_create_payment_flat:
   - amount: "10000000000"
-    denom: nhash
+    denom: ` + s.feeDenom + `
 `,
 		},
 		{
@@ -699,8 +699,8 @@ func (s *CmdTestSuite) TestCmdQueryParams() {
 			args: []string{"get-params", "--output", "json"},
 			expInOut: []string{
 				`{"params":{`, `"default_split":500`, `"denom_splits":[]`,
-				`"fee_create_payment_flat":[{"denom":"nhash","amount":"10000000000"}]`,
-				`"fee_accept_payment_flat":[{"denom":"nhash","amount":"8000000000"}]`,
+				`"fee_create_payment_flat":[{"denom":"` + s.feeDenom + `","amount":"10000000000"}]`,
+				`"fee_accept_payment_flat":[{"denom":"` + s.feeDenom + `","amount":"8000000000"}]`,
 			},
 		},
 	}
@@ -1086,7 +1086,7 @@ func (s *CmdTestSuite) TestCmdQueryPaymentFeeCalc() {
 			expOut: `fee_accept: []
 fee_create:
 - amount: "10000000000"
-  denom: nhash
+  denom: ` + s.feeDenom + `
 `,
 		},
 		{
@@ -1094,18 +1094,18 @@ fee_create:
 			args: []string{"payment-fee-calc", "--file", fnCreate, "--output", "text"},
 			expOut: `fee_accept:
 - amount: "8000000000"
-  denom: nhash
+  denom: ` + s.feeDenom + `
 fee_create:
 - amount: "10000000000"
-  denom: nhash
+  denom: ` + s.feeDenom + `
 `,
 		},
 		{
 			name: "from accept file",
 			args: []string{"payment-fee-calc", "--file", fnAccept, "--output", "json"},
 			expInOut: []string{
-				`"fee_create":[{"denom":"nhash","amount":"10000000000"}]`,
-				`"fee_accept":[{"denom":"nhash","amount":"8000000000"}]`,
+				`"fee_create":[{"denom":"` + s.feeDenom + `","amount":"10000000000"}]`,
+				`"fee_accept":[{"denom":"` + s.feeDenom + `","amount":"8000000000"}]`,
 			},
 		},
 	}

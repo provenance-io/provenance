@@ -28,6 +28,7 @@ import (
 	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 
 	provenanceapp "github.com/provenance-io/provenance/app"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 )
 
 // NewAppConstructor returns a new provenanceapp AppConstructor
@@ -46,6 +47,9 @@ func NewAppConstructor() testnet.AppConstructor {
 
 // DefaultTestNetworkConfig creates a network configuration for inproc testing
 func DefaultTestNetworkConfig() testnet.Config {
+	// The fee denom has to match the bond denom (used for fees in tests), and be set before any app is created.
+	pioconfig.SetProvConfig(sdk.DefaultBondDenom)
+
 	tempDir, err := os.MkdirTemp("", "tempprovapp")
 	if err != nil {
 		panic(fmt.Sprintf("failed creating temporary directory: %v", err))
