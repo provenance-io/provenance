@@ -1106,6 +1106,68 @@ func (s *MsgServerTestSuite) TestDeleteScope() {
 	}
 }
 
+func (s *MsgServerTestSuite) TestAddScopeDataAccessTooMany() {
+	scopeSpecID := types.ScopeSpecMetadataAddress(uuid.New())
+	addrs := numberedAddrs(types.MaxDataAccess + 1)
+
+	tests := []struct {
+		name     string
+		existing []string
+		toAdd    []string
+		expErr   string
+		expTotal int
+	}{
+		{
+			name:     "95 existing, 5 added: reaches the max",
+			existing: addrs[:95],
+			toAdd:    addrs[95:100],
+			expTotal: 100,
+		},
+		{
+			name:     "95 existing, 6 added",
+			existing: addrs[:95],
+			toAdd:    addrs[95:101],
+			expErr:   "too many data access addresses on scope (max 100, but found 101): invalid request",
+			expTotal: 95,
+		},
+		{
+			name:     "100 existing, 1 added",
+			existing: addrs[:100],
+			toAdd:    addrs[100:101],
+			expErr:   "too many data access addresses on scope (max 100, but found 101): invalid request",
+			expTotal: 100,
+		},
+		{
+			name:     "95 existing, 5 added with duplicates in the request: reaches the max",
+			existing: addrs[:95],
+			toAdd:    append(addrs[95:100], addrs[95:100]...),
+			expTotal: 100,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			scope := types.Scope{
+				ScopeId:         types.ScopeMetadataAddress(uuid.New()),
+				SpecificationId: scopeSpecID,
+				Owners:          ownerPartyList(s.user1),
+				DataAccess:      tc.existing,
+			}
+			err := s.app.MetadataKeeper.SetScope(s.ctx, scope)
+			s.Require().NoError(err, "setup: SetScope")
+
+			msg := types.NewMsgAddScopeDataAccessRequest(scope.ScopeId, tc.toAdd, []string{s.user1})
+			_, err = s.msgServer.AddScopeDataAccess(s.ctx, msg)
+			s.AssertErrorValue(err, tc.expErr, "error from msgServer.AddScopeDataAccess")
+
+			actScope, found := s.app.MetadataKeeper.GetScope(s.ctx, scope.ScopeId)
+			if s.Assert().True(found, "found bool from GetScope after msgServer.AddScopeDataAccess") {
+				s.Assert().Len(actScope.DataAccess, tc.expTotal, "data access addresses after msgServer.AddScopeDataAccess")
+			}
+		})
+	}
+}
+
 func (s *MsgServerTestSuite) TestAddAndDeleteScopeDataAccess() {
 	scopeSpecID := types.ScopeSpecMetadataAddress(uuid.New())
 	scopeSpec := types.NewScopeSpecification(scopeSpecID, nil, []string{s.user1}, []types.PartyType{types.PartyType_PARTY_TYPE_OWNER}, []types.MetadataAddress{})

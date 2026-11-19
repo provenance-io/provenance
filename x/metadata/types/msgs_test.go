@@ -209,6 +209,20 @@ func TestAddScopeDataAccessValidateBasic(t *testing.T) {
 			false,
 			"",
 		},
+		"max data access addresses": {
+			msg:     NewMsgAddScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr: false,
+		},
+		"too many data access addresses": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess+1), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to add (max 100, but found 101)",
+		},
+		"too many data access addresses, last one invalid": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, append(NumberedAddrs(MaxDataAccess), "notabech32address"), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to add (max 100, but found 101)",
+		},
 	}
 
 	for n, tc := range cases {
@@ -258,6 +272,15 @@ func TestDeleteScopeDataAccessValidateBasic(t *testing.T) {
 			NewMsgDeleteScopeDataAccessRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			false,
 			"",
+		},
+		"max data access addresses": {
+			msg:     NewMsgDeleteScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr: false,
+		},
+		"too many data access addresses": {
+			msg:      NewMsgDeleteScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess+1), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to delete (max 100, but found 101)",
 		},
 	}
 

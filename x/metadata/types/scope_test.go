@@ -55,6 +55,39 @@ func NumberedAddrs(count int) []string {
 	return rv
 }
 
+func TestValidateDataAccessCount(t *testing.T) {
+	tests := []struct {
+		name       string
+		field      string
+		dataAccess []string
+		exp        string
+	}{
+		{name: "nil", field: "data access", dataAccess: nil, exp: ""},
+		{name: "empty", field: "data access", dataAccess: []string{}, exp: ""},
+		{name: "one", field: "data access", dataAccess: NumberedAddrs(1), exp: ""},
+		{name: "max", field: "data access", dataAccess: NumberedAddrs(MaxDataAccess), exp: ""},
+		{
+			name:       "one too many",
+			field:      "data access",
+			dataAccess: NumberedAddrs(MaxDataAccess + 1),
+			exp:        "too many data access (max 100, but found 101)",
+		},
+		{
+			name:       "way too many",
+			field:      "things",
+			dataAccess: NumberedAddrs(1000),
+			exp:        "too many things (max 100, but found 1000)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateDataAccessCount(tc.field, tc.dataAccess)
+			assertions.AssertErrorValue(t, err, tc.exp, "ValidateDataAccessCount")
+		})
+	}
+}
+
 func (s *ScopeTestSuite) TestScopeValidateBasic() {
 	newUUID := func(i string) uuid.UUID {
 		uid := strings.ReplaceAll("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", "x", i)
@@ -166,6 +199,22 @@ func (s *ScopeTestSuite) TestScopeValidateBasic() {
 			scope: ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()),
 				OwnerPartyList(append(NumberedAddrs(24), NumberedAddrs(1)[0])...), nil, ""),
 			expErr: "invalid scope owners: duplicate parties not allowed: address = " + NumberedAddrs(1)[0] + ", role = OWNER, indexes: 0, 24",
+		},
+		{
+			name:   "max data access addresses",
+			scope:  ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()), OwnerPartyList(s.Addr), NumberedAddrs(MaxDataAccess), ""),
+			expErr: "",
+		},
+		{
+			name:   "too many data access addresses",
+			scope:  ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()), OwnerPartyList(s.Addr), NumberedAddrs(MaxDataAccess+1), ""),
+			expErr: "too many data access addresses on scope (max 100, but found 101)",
+		},
+		{
+			name: "too many data access addresses, last one invalid",
+			scope: ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()), OwnerPartyList(s.Addr),
+				append(NumberedAddrs(MaxDataAccess), "notabech32address"), ""),
+			expErr: "too many data access addresses on scope (max 100, but found 101)",
 		},
 	}
 

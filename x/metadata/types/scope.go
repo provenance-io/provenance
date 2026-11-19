@@ -16,7 +16,19 @@ const (
 	maxAuditMessageLength = 200
 	UsdDenom              = "usd"
 	maxParties            = 25
+	// MaxDataAccess is the maximum number of data access addresses a scope can have.
+	// It's also the maximum number of data access addresses allowed in a Msg.
+	MaxDataAccess = 100
 )
+
+// ValidateDataAccessCount returns an error if there are too many data access addresses.
+// The field is included in the error message, e.g. "data access addresses".
+func ValidateDataAccessCount(field string, dataAccess []string) error {
+	if len(dataAccess) > MaxDataAccess {
+		return fmt.Errorf("too many %s (max %d, but found %d)", field, MaxDataAccess, len(dataAccess))
+	}
+	return nil
+}
 
 // NewScope creates a new instance.
 func NewScope(
@@ -58,6 +70,9 @@ func (s Scope) ValidateBasic() error {
 	}
 
 	if err = s.ValidateOwnersBasic(); err != nil {
+		return err
+	}
+	if err = ValidateDataAccessCount("data access addresses on scope", s.DataAccess); err != nil {
 		return err
 	}
 	for _, d := range s.DataAccess {

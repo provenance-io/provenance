@@ -81,6 +81,7 @@ message Scope {
   // Limited to 25 owners max.
   repeated Party owners = 3 [(gogoproto.nullable) = false];
   // Addresses in this list are authorized to receive off-chain data associated with this scope.
+  // Limited to 100 addresses max.
   repeated string data_access = 4;
   // The address that controls the value associated with this scope.
   //

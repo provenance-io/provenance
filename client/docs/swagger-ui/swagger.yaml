@@ -16245,6 +16245,8 @@ paths:
                       description: >-
                         Addresses in this list are authorized to receive
                         off-chain data associated with this scope.
+
+                        Limited to 100 addresses max.
                     value_owner_address:
                       type: string
                       description: >-
@@ -19433,6 +19435,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -20322,6 +20326,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -21217,6 +21223,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -23281,6 +23289,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -24161,6 +24171,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -25075,6 +25087,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -25978,6 +25992,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -26892,6 +26908,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -27795,6 +27813,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -28694,6 +28714,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -29608,6 +29630,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -30463,6 +30487,8 @@ paths:
                           description: >-
                             Addresses in this list are authorized to receive
                             off-chain data associated with this scope.
+
+                            Limited to 100 addresses max.
                         value_owner_address:
                           type: string
                           description: >-
@@ -31823,6 +31849,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -32718,6 +32746,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -33621,6 +33651,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -34520,6 +34552,8 @@ paths:
                         description: >-
                           Addresses in this list are authorized to receive
                           off-chain data associated with this scope.
+
+                          Limited to 100 addresses max.
                       value_owner_address:
                         type: string
                         description: >-
@@ -88200,6 +88234,8 @@ definitions:
               description: >-
                 Addresses in this list are authorized to receive off-chain data
                 associated with this scope.
+
+                Limited to 100 addresses max.
             value_owner_address:
               type: string
               description: >-
@@ -91968,6 +92004,8 @@ definitions:
                 description: >-
                   Addresses in this list are authorized to receive off-chain
                   data associated with this scope.
+
+                  Limited to 100 addresses max.
               value_owner_address:
                 type: string
                 description: >-
@@ -92692,6 +92730,8 @@ definitions:
         description: >-
           Addresses in this list are authorized to receive off-chain data
           associated with this scope.
+
+          Limited to 100 addresses max.
       value_owner_address:
         type: string
         description: >-
@@ -92883,6 +92923,8 @@ definitions:
                 description: >-
                   Addresses in this list are authorized to receive off-chain
                   data associated with this scope.
+
+                  Limited to 100 addresses max.
               value_owner_address:
                 type: string
                 description: >-
@@ -94655,6 +94697,8 @@ definitions:
             description: >-
               Addresses in this list are authorized to receive off-chain data
               associated with this scope.
+
+              Limited to 100 addresses max.
           value_owner_address:
             type: string
             description: >-
@@ -94897,6 +94941,8 @@ definitions:
                   description: >-
                     Addresses in this list are authorized to receive off-chain
                     data associated with this scope.
+
+                    Limited to 100 addresses max.
                 value_owner_address:
                   type: string
                   description: >-
@@ -95995,6 +96041,8 @@ definitions:
                 description: >-
                   Addresses in this list are authorized to receive off-chain
                   data associated with this scope.
+
+                  Limited to 100 addresses max.
               value_owner_address:
                 type: string
                 description: >-

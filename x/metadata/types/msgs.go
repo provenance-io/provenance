@@ -204,6 +204,9 @@ func (msg MsgAddScopeDataAccessRequest) ValidateBasic() error {
 	if len(msg.DataAccess) < 1 {
 		return fmt.Errorf("at least one data access address is required")
 	}
+	if err := ValidateDataAccessCount("data access addresses to add", msg.DataAccess); err != nil {
+		return err
+	}
 	for _, da := range msg.DataAccess {
 		_, err := sdk.AccAddressFromBech32(da)
 		if err != nil {
@@ -239,6 +242,9 @@ func (msg MsgDeleteScopeDataAccessRequest) ValidateBasic() error {
 	}
 	if len(msg.DataAccess) < 1 {
 		return fmt.Errorf("at least one data access address is required")
+	}
+	if err := ValidateDataAccessCount("data access addresses to delete", msg.DataAccess); err != nil {
+		return err
 	}
 	for _, da := range msg.DataAccess {
 		_, err := sdk.AccAddressFromBech32(da)

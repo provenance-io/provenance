@@ -110,6 +110,7 @@ type Scope struct {
 	// Limited to 25 owners max.
 	Owners []Party `protobuf:"bytes,3,rep,name=owners,proto3" json:"owners"`
 	// Addresses in this list are authorized to receive off-chain data associated with this scope.
+	// Limited to 100 addresses max.
 	DataAccess []string `protobuf:"bytes,4,rep,name=data_access,json=dataAccess,proto3" json:"data_access,omitempty"`
 	// The address that controls the value associated with this scope.
 	//
