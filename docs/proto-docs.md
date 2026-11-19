@@ -1892,9 +1892,9 @@ MsgMarketManagePermissionsRequest is a request message for the MarketManagePermi
 | ----- | ---- | ----- | ----------- |
 | `admin` | [string](#string) |  | admin is the account with "permissions" permission requesting this change. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market to manage permissions for. |
-| `revoke_all` | [string](#string) | repeated | revoke_all are addresses that should have all their permissions revoked. |
-| `to_revoke` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_revoke are the specific permissions to remove for addresses. |
-| `to_grant` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_grant are the permissions to grant to addresses. |
+| `revoke_all` | [string](#string) | repeated | revoke_all are addresses that should have all their permissions revoked (100 entries max). |
+| `to_revoke` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_revoke are the specific permissions to remove for addresses (100 entries max). |
+| `to_grant` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_grant are the permissions to grant to addresses (100 entries max). |
 
 
 

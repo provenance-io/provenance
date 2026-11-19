@@ -508,11 +508,11 @@ message MsgMarketManagePermissionsRequest {
   // market_id is the numerical identifier of the market to manage permissions for.
   uint32 market_id = 2;
 
-  // revoke_all are addresses that should have all their permissions revoked.
+  // revoke_all are addresses that should have all their permissions revoked (100 entries max).
   repeated string revoke_all = 3;
-  // to_revoke are the specific permissions to remove for addresses.
+  // to_revoke are the specific permissions to remove for addresses (100 entries max).
   repeated AccessGrant to_revoke = 4 [(gogoproto.nullable) = false];
-  // to_grant are the permissions to grant to addresses.
+  // to_grant are the permissions to grant to addresses (100 entries max).
   repeated AccessGrant to_grant = 5 [(gogoproto.nullable) = false];
 }
 

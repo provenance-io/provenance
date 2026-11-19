@@ -29,6 +29,8 @@ const (
 
 	// MaxReqAttrs is the maximum number of required attributes that a market is allowed (per field).
 	MaxReqAttrs = 25
+	// MaxAccessGrants is the maximum number of access grants that can be provided in a list at once.
+	MaxAccessGrants = 100
 )
 
 var (

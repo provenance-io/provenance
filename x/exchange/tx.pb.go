@@ -2073,11 +2073,11 @@ type MsgMarketManagePermissionsRequest struct {
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
 	// market_id is the numerical identifier of the market to manage permissions for.
 	MarketId uint32 `protobuf:"varint,2,opt,name=market_id,json=marketId,proto3" json:"market_id,omitempty"`
-	// revoke_all are addresses that should have all their permissions revoked.
+	// revoke_all are addresses that should have all their permissions revoked (100 entries max).
 	RevokeAll []string `protobuf:"bytes,3,rep,name=revoke_all,json=revokeAll,proto3" json:"revoke_all,omitempty"`
-	// to_revoke are the specific permissions to remove for addresses.
+	// to_revoke are the specific permissions to remove for addresses (100 entries max).
 	ToRevoke []AccessGrant `protobuf:"bytes,4,rep,name=to_revoke,json=toRevoke,proto3" json:"to_revoke"`
-	// to_grant are the permissions to grant to addresses.
+	// to_grant are the permissions to grant to addresses (100 entries max).
 	ToGrant []AccessGrant `protobuf:"bytes,5,rep,name=to_grant,json=toGrant,proto3" json:"to_grant"`
 }
 

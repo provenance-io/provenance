@@ -2,6 +2,7 @@ package exchange_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2350,6 +2351,104 @@ func TestMsgMarketManagePermissionsRequest_ValidateBasic(t *testing.T) {
 				`invalid to-grant access grant: invalid address "bad-grant-addr"`,
 			},
 		},
+		{
+			name: "max entries in each list",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants),
+				ToRevoke:  numberedGrants("toRevoke", MaxAccessGrants, Permission_settle),
+				ToGrant:   numberedGrants("toGrant", MaxAccessGrants, Permission_cancel),
+			},
+			expErr: nil,
+		},
+		{
+			name: "too many revoke-all",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants+1),
+			},
+			expErr: []string{"too many revoke-all addresses (max is 100, but found 101)"},
+		},
+		{
+			name: "too many to-revoke",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: numberedGrants("toRevoke", MaxAccessGrants+1, Permission_settle),
+			},
+			expErr: []string{"too many to-revoke access grant entries (max is 100, but found 101)"},
+		},
+		{
+			name: "too many to-grant",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToGrant:  numberedGrants("toGrant", MaxAccessGrants+1, Permission_cancel),
+			},
+			expErr: []string{"too many to-grant access grant entries (max is 100, but found 101)"},
+		},
+		{
+			name: "too many in each list along with other errors",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     "bad1admin",
+				MarketId:  0,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants+1),
+				ToRevoke:  numberedGrants("toRevoke", MaxAccessGrants+2, Permission_settle),
+				ToGrant:   numberedGrants("toGrant", MaxAccessGrants+3, Permission_cancel),
+			},
+			expErr: []string{
+				`invalid administrator "bad1admin"`,
+				"invalid market id",
+				"too many revoke-all addresses (max is 100, but found 101)",
+				"too many to-revoke access grant entries (max is 100, but found 102)",
+				"too many to-grant access grant entries (max is 100, but found 103)",
+			},
+		},
+		{
+			name: "duplicate revoke-all address",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{goodAddr1, goodAddr2, goodAddr1},
+			},
+			expErr: []string{`duplicate revoke-all address found: "` + goodAddr1 + `"`},
+		},
+		{
+			name: "address in both revoke-all and to-revoke: lots of entries",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: append(numberedAddrs("revokeAll", 20), goodAddr1),
+				ToRevoke:  append(numberedGrants("toRevoke", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_cancel}}),
+			},
+			expErr: []string{"address " + goodAddr1 + " appears in both the revoke-all and to-revoke fields"},
+		},
+		{
+			name: "invalid address in both revoke-all and to-revoke",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{"bad1addr"},
+				ToRevoke:  []AccessGrant{{Address: "bad1addr", Permissions: []Permission{Permission_cancel}}},
+			},
+			expErr: []string{
+				`invalid revoke-all address "bad1addr"`,
+				`invalid to-revoke access grant: invalid address "bad1addr"`,
+				"address bad1addr appears in both the revoke-all and to-revoke fields",
+			},
+		},
+		{
+			name: "revoke and grant the same permission: lots of entries",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: append(numberedGrants("toRevoke", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+				ToGrant:  append(numberedGrants("toGrant", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+			},
+			expErr: []string{"address " + goodAddr1 + " has both revoke and grant \"withdraw\""},
+		},
 	}
 
 	for _, tc := range tests {
@@ -2357,6 +2456,119 @@ func TestMsgMarketManagePermissionsRequest_ValidateBasic(t *testing.T) {
 			testValidateBasic(t, &tc.msg, tc.expErr)
 		})
 	}
+}
+
+// TestMsgMarketManagePermissionsRequest_ValidateBasic_ExactErrors has cases where it matters
+// that some errors are NOT returned, so the entire error string is checked.
+func TestMsgMarketManagePermissionsRequest_ValidateBasic_ExactErrors(t *testing.T) {
+	goodAdminAddr := sdk.AccAddress("goodAdminAddr_______").String()
+	goodAddr1 := sdk.AccAddress("goodAddr1___________").String()
+	goodAddr2 := sdk.AccAddress("goodAddr2___________").String()
+
+	tests := []struct {
+		name   string
+		msg    MsgMarketManagePermissionsRequest
+		expErr string
+	}{
+		{
+			name: "same address in revoke-all three times: one error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{goodAddr1, goodAddr2, goodAddr1, goodAddr1},
+			},
+			expErr: `duplicate revoke-all address found: "` + goodAddr1 + `"`,
+		},
+		{
+			name: "same invalid address in revoke-all three times: one invalid and one duplicate error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{"bad1addr", "bad1addr", "bad1addr"},
+			},
+			expErr: strings.Join([]string{
+				`invalid revoke-all address "bad1addr": ` + bech32Err + "invalid separator index 3",
+				`duplicate revoke-all address found: "bad1addr"`,
+			}, "\n"),
+		},
+		{
+			name: "too many revoke-all with an address also in to-revoke: no overlap error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: append(numberedAddrs("revokeAll", MaxAccessGrants), goodAddr1),
+				ToRevoke:  []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_cancel}}},
+			},
+			expErr: "too many revoke-all addresses (max is 100, but found 101)",
+		},
+		{
+			name: "too many to-revoke with a conflicting grant: no revoke and grant error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: append(numberedGrants("toRevoke", MaxAccessGrants), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+				ToGrant:  []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}},
+			},
+			expErr: "too many to-revoke access grant entries (max is 100, but found 101)",
+		},
+		{
+			name: "too many to-grant with a conflicting revoke: no revoke and grant error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}},
+				ToGrant:  append(numberedGrants("toGrant", MaxAccessGrants), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+			},
+			expErr: "too many to-grant access grant entries (max is 100, but found 101)",
+		},
+		{
+			name: "same address in to-revoke and to-grant with lots of repeated permissions",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: []AccessGrant{{Address: goodAddr1, Permissions: slices.Repeat([]Permission{Permission_settle}, 50_000)}},
+				ToGrant:  []AccessGrant{{Address: goodAddr1, Permissions: slices.Repeat([]Permission{Permission_settle}, 50_000)}},
+			},
+			expErr: strings.Join([]string{
+				"invalid to-revoke access grant: settle appears multiple times for " + goodAddr1,
+				"invalid to-grant access grant: settle appears multiple times for " + goodAddr1,
+			}, "\n"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			testFunc := func() {
+				err = tc.msg.ValidateBasic()
+			}
+			require.NotPanics(t, testFunc, "ValidateBasic")
+			assertions.AssertErrorValue(t, err, tc.expErr, "ValidateBasic error")
+		})
+	}
+}
+
+// numberedAddrs returns count distinct bech32 addresses that start with the given prefix.
+func numberedAddrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = sdk.AccAddress(fmt.Sprintf("%s_%04d", prefix, i)).String()
+	}
+	return rv
+}
+
+// numberedGrants returns count access grants, each for a distinct address and with the provided permissions.
+// If no permissions are provided, Permission_settle is used.
+func numberedGrants(prefix string, count int, perms ...Permission) []AccessGrant {
+	if len(perms) == 0 {
+		perms = []Permission{Permission_settle}
+	}
+	addrs := numberedAddrs(prefix, count)
+	rv := make([]AccessGrant, count)
+	for i, addr := range addrs {
+		rv[i] = AccessGrant{Address: addr, Permissions: perms}
+	}
+	return rv
 }
 
 func TestMsgMarketManagePermissionsRequest_HasUpdates(t *testing.T) {
