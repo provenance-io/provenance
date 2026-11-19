@@ -173,6 +173,50 @@ func TestWriteScopeValidation(t *testing.T) {
 	msg.Signers = []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}
 	err = msg.Scope.ValidateBasic()
 	require.NoError(t, err, "valid add scope request")
+
+	msg.Signers = []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}
+	err = msg.ValidateBasic()
+	require.EqualError(t, err, `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`, "duplicate signers")
+}
+
+func TestValidateSignersAreUnique(t *testing.T) {
+	addrs := NumberedAddrs(3)
+	tests := []struct {
+		name    string
+		signers []string
+		expErr  string
+	}{
+		{name: "nil", signers: nil, expErr: ""},
+		{name: "empty", signers: []string{}, expErr: ""},
+		{name: "one", signers: addrs[:1], expErr: ""},
+		{name: "three unique", signers: addrs, expErr: ""},
+		{
+			name:    "two the same",
+			signers: []string{addrs[0], addrs[0]},
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addrs[0]),
+		},
+		{
+			name:    "duplicate not adjacent",
+			signers: []string{addrs[0], addrs[1], addrs[2], addrs[1]},
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 1 and 3", addrs[1]),
+		},
+		{
+			name:    "same address many times",
+			signers: slices.Repeat(addrs[2:], 10_000),
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addrs[2]),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateSignersAreUnique(tc.signers)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, tc.expErr, "ValidateSignersAreUnique")
+			} else {
+				require.NoError(t, err, "ValidateSignersAreUnique")
+			}
+		})
+	}
 }
 
 func TestAddScopeDataAccessValidateBasic(t *testing.T) {
@@ -222,6 +266,11 @@ func TestAddScopeDataAccessValidateBasic(t *testing.T) {
 			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, append(NumberedAddrs(MaxDataAccess), "notabech32address"), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			wantErr:  true,
 			errorMsg: "too many data access addresses to add (max 100, but found 101)",
+		},
+		"duplicate signer": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, append(NumberedAddrs(3), NumberedAddrs(2)[1])),
+			wantErr:  true,
+			errorMsg: fmt.Sprintf("duplicate signer %q at indexes 1 and 3", NumberedAddrs(2)[1]),
 		},
 	}
 
@@ -386,6 +435,15 @@ func TestAddScopeOwnersValidateBasic(t *testing.T) {
 				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
 			),
 			errorMsg: "invalid owners: too many new owners (max 25, but found 26)",
+		},
+		{
+			name: "duplicate signer",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				[]Party{{Address: "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", Role: PartyType_PARTY_TYPE_OWNER}},
+				slices.Repeat([]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, 1000),
+			),
+			errorMsg: `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`,
 		},
 		{
 			name: "duplicate owners",
@@ -752,6 +810,11 @@ func TestMsgAddContractSpecToScopeSpecRequestValidateBasic(t *testing.T) {
 			false,
 			"",
 		},
+		"duplicate signer": {
+			msg:      NewMsgAddContractSpecToScopeSpecRequest(contractSpecID, scopeSpecID, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`,
+		},
 	}
 
 	for n, tc := range cases {
@@ -1025,6 +1088,11 @@ func TestMsgAddNetAssetValueValidateBasic(t *testing.T) {
 			name:   "duplicate net asset values",
 			msg:    MsgAddNetAssetValuesRequest{ScopeId: scopeID, NetAssetValues: []NetAssetValue{netAssetValue1, netAssetValue2, netAssetValue2}, Signers: []string{addr}},
 			expErr: "list of net asset values contains duplicates",
+		},
+		{
+			name:   "duplicate signer",
+			msg:    MsgAddNetAssetValuesRequest{ScopeId: scopeID, NetAssetValues: []NetAssetValue{netAssetValue1, netAssetValue2}, Signers: []string{addr, addr}},
+			expErr: fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addr),
 		},
 		{
 			name:   "incorrect meta address",
