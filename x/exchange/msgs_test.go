@@ -1126,6 +1126,69 @@ func TestMsgMarketCommitmentSettleRequest_ValidateBasic(t *testing.T) {
 			expErrAlways: []string{"input total \"49cherry\" does not equal output total \"48cherry\""},
 		},
 		{
+			name: "many inputs of the same denom: totals equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 300)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(1, "cherry")}
+					}
+					return rv
+				}(),
+				Outputs: []AccountAmount{
+					goodAA("output0", "100cherry"),
+					goodAA("output1", "150cherry"),
+					goodAA("output2", "50cherry"),
+				},
+			},
+		},
+		{
+			name: "many inputs with different denoms: totals equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 500)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(2, fmt.Sprintf("denom%03d", 499-i))}
+					}
+					return rv
+				}(),
+				Outputs: func() []AccountAmount {
+					amt := make(sdk.Coins, 500)
+					for i := range amt {
+						amt[i] = coin(2, fmt.Sprintf("denom%03d", i))
+					}
+					return []AccountAmount{{Account: toAccAddr("output0"), Amount: amt}}
+				}(),
+			},
+		},
+		{
+			name: "many inputs with different denoms: totals not equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 500)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(2, fmt.Sprintf("denom%03d", 499-i))}
+					}
+					return rv
+				}(),
+				Outputs: func() []AccountAmount {
+					amt := make(sdk.Coins, 500)
+					for i := range amt {
+						amt[i] = coin(2, fmt.Sprintf("denom%03d", i))
+					}
+					amt[250] = coin(3, amt[250].Denom)
+					return []AccountAmount{{Account: toAccAddr("output0"), Amount: amt}}
+				}(),
+			},
+			expErrAlways: []string{"does not equal output total", "3denom250"},
+		},
+		{
 			name: "bad fees",
 			msg: MsgMarketCommitmentSettleRequest{
 				Admin:    toAccAddr("admin"),
