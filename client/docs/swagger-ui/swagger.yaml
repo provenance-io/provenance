@@ -16236,6 +16236,8 @@ paths:
 
                         the data within the scope.  These addresses are in union
                         with parties listed on the sessions.
+
+                        Limited to 25 owners max.
                     data_access:
                       type: array
                       items:
@@ -16349,9 +16351,11 @@ paths:
                         title: >-
                           A Party is an address with/in a given role associated
                           with a contract
-                      title: >-
+                      description: >-
                         parties is the set of identities that signed this
-                        contract
+                        contract.
+
+                        Limited to 25 parties max.
                     name:
                       type: string
                       title: >-
@@ -19420,6 +19424,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -19597,9 +19603,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -20305,6 +20313,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -20482,9 +20492,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -21196,6 +21208,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -21373,9 +21387,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -23256,6 +23272,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -23433,9 +23451,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -24132,6 +24152,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -24309,9 +24331,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -25042,6 +25066,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -25219,9 +25245,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -25941,6 +25969,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -26118,9 +26148,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -26851,6 +26883,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -27028,9 +27062,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -27750,6 +27786,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -27927,9 +27965,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -28645,6 +28685,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -28822,9 +28864,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -29555,6 +29599,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -29732,9 +29778,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -30406,6 +30454,8 @@ paths:
 
                             the data within the scope.  These addresses are in
                             union with parties listed on the sessions.
+
+                            Limited to 25 owners max.
                         data_access:
                           type: array
                           items:
@@ -31764,6 +31814,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -31941,9 +31993,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -32655,6 +32709,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -32832,9 +32888,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -33554,6 +33612,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -33731,9 +33791,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -34449,6 +34511,8 @@ paths:
 
                           the data within the scope.  These addresses are in
                           union with parties listed on the sessions.
+
+                          Limited to 25 owners max.
                       data_access:
                         type: array
                         items:
@@ -34626,9 +34690,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -35284,9 +35350,11 @@ paths:
                             title: >-
                               A Party is an address with/in a given role
                               associated with a contract
-                          title: >-
+                          description: >-
                             parties is the set of identities that signed this
-                            contract
+                            contract.
+
+                            Limited to 25 parties max.
                         name:
                           type: string
                           title: >-
@@ -89095,6 +89163,8 @@ definitions:
 
                 the data within the scope.  These addresses are in union with
                 parties listed on the sessions.
+
+                Limited to 25 owners max.
             data_access:
               type: array
               items:
@@ -89207,7 +89277,9 @@ definitions:
                 title: >-
                   A Party is an address with/in a given role associated with a
                   contract
-              title: parties is the set of identities that signed this contract
+              description: |-
+                parties is the set of identities that signed this contract.
+                Limited to 25 parties max.
             name:
               type: string
               title: >-
@@ -92859,6 +92931,8 @@ definitions:
 
                   the data within the scope.  These addresses are in union with
                   parties listed on the sessions.
+
+                  Limited to 25 owners max.
               data_access:
                 type: array
                 items:
@@ -93030,7 +93104,9 @@ definitions:
                     title: >-
                       A Party is an address with/in a given role associated with
                       a contract
-                  title: parties is the set of identities that signed this contract
+                  description: |-
+                    parties is the set of identities that signed this contract.
+                    Limited to 25 parties max.
                 name:
                   type: string
                   title: >-
@@ -93579,6 +93655,8 @@ definitions:
 
           the data within the scope.  These addresses are in union with parties
           listed on the sessions.
+
+          Limited to 25 owners max.
       data_access:
         type: array
         items:
@@ -93768,6 +93846,8 @@ definitions:
 
                   the data within the scope.  These addresses are in union with
                   parties listed on the sessions.
+
+                  Limited to 25 owners max.
               data_access:
                 type: array
                 items:
@@ -93939,7 +94019,9 @@ definitions:
                     title: >-
                       A Party is an address with/in a given role associated with
                       a contract
-                  title: parties is the set of identities that signed this contract
+                  description: |-
+                    parties is the set of identities that signed this contract.
+                    Limited to 25 parties max.
                 name:
                   type: string
                   title: >-
@@ -95536,6 +95618,8 @@ definitions:
 
               the data within the scope.  These addresses are in union with
               parties listed on the sessions.
+
+              Limited to 25 owners max.
           data_access:
             type: array
             items:
@@ -95776,6 +95860,8 @@ definitions:
 
                     the data within the scope.  These addresses are in union
                     with parties listed on the sessions.
+
+                    Limited to 25 owners max.
                 data_access:
                   type: array
                   items:
@@ -96036,7 +96122,9 @@ definitions:
           title: >-
             A Party is an address with/in a given role associated with a
             contract
-        title: parties is the set of identities that signed this contract
+        description: |-
+          parties is the set of identities that signed this contract.
+          Limited to 25 parties max.
       name:
         type: string
         title: >-
@@ -96208,7 +96296,9 @@ definitions:
               title: >-
                 A Party is an address with/in a given role associated with a
                 contract
-            title: parties is the set of identities that signed this contract
+            description: |-
+              parties is the set of identities that signed this contract.
+              Limited to 25 parties max.
           name:
             type: string
             title: >-
@@ -96490,7 +96580,9 @@ definitions:
                     title: >-
                       A Party is an address with/in a given role associated with
                       a contract
-                  title: parties is the set of identities that signed this contract
+                  description: |-
+                    parties is the set of identities that signed this contract.
+                    Limited to 25 parties max.
                 name:
                   type: string
                   title: >-
@@ -96866,6 +96958,8 @@ definitions:
 
                   the data within the scope.  These addresses are in union with
                   parties listed on the sessions.
+
+                  Limited to 25 owners max.
               data_access:
                 type: array
                 items:
@@ -97037,7 +97131,9 @@ definitions:
                     title: >-
                       A Party is an address with/in a given role associated with
                       a contract
-                  title: parties is the set of identities that signed this contract
+                  description: |-
+                    parties is the set of identities that signed this contract.
+                    Limited to 25 parties max.
                 name:
                   type: string
                   title: >-

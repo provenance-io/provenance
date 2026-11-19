@@ -273,6 +273,9 @@ func (msg MsgAddScopeOwnerRequest) ValidateBasic() error {
 	if !msg.ScopeId.IsScopeAddress() {
 		return fmt.Errorf("address is not a scope id: %v", msg.ScopeId.String())
 	}
+	if len(msg.Owners) > maxParties {
+		return fmt.Errorf("invalid owners: too many new owners (max %d, but found %d)", maxParties, len(msg.Owners))
+	}
 	if err := ValidatePartiesBasic(msg.Owners); err != nil {
 		return fmt.Errorf("invalid owners: %w", err)
 	}
@@ -305,6 +308,9 @@ func (msg MsgDeleteScopeOwnerRequest) ValidateBasic() error {
 	}
 	if len(msg.Owners) < 1 {
 		return fmt.Errorf("at least one owner address is required")
+	}
+	if len(msg.Owners) > maxParties {
+		return fmt.Errorf("invalid owners: too many owners to delete (max %d, found %d)", maxParties, len(msg.Owners))
 	}
 	for _, owner := range msg.Owners {
 		_, err := sdk.AccAddressFromBech32(owner)

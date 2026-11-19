@@ -107,6 +107,7 @@ type Scope struct {
 	SpecificationId MetadataAddress `protobuf:"bytes,2,opt,name=specification_id,json=specificationId,proto3,customtype=MetadataAddress" json:"specification_id"`
 	// These parties represent top level owners of the records within.  These parties must sign any requests that modify
 	// the data within the scope.  These addresses are in union with parties listed on the sessions.
+	// Limited to 25 owners max.
 	Owners []Party `protobuf:"bytes,3,rep,name=owners,proto3" json:"owners"`
 	// Addresses in this list are authorized to receive off-chain data associated with this scope.
 	DataAccess []string `protobuf:"bytes,4,rep,name=data_access,json=dataAccess,proto3" json:"data_access,omitempty"`
@@ -198,7 +199,8 @@ type Session struct {
 	SessionId MetadataAddress `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3,customtype=MetadataAddress" json:"session_id"`
 	// unique id of the contract specification that was used to create this session.
 	SpecificationId MetadataAddress `protobuf:"bytes,2,opt,name=specification_id,json=specificationId,proto3,customtype=MetadataAddress" json:"specification_id"`
-	// parties is the set of identities that signed this contract
+	// parties is the set of identities that signed this contract.
+	// Limited to 25 parties max.
 	Parties []Party `protobuf:"bytes,3,rep,name=parties,proto3" json:"parties"`
 	// name to associate with this session execution context, typically classname
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`

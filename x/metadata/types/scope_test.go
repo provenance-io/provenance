@@ -2,6 +2,8 @@ package types
 
 import (
 	"encoding/hex"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +44,15 @@ func OwnerPartyList(addresses ...string) []Party {
 		retval[i] = Party{Address: addr, Role: PartyType_PARTY_TYPE_OWNER}
 	}
 	return retval
+}
+
+// NumberedAddrs returns count distinct bech32 account address strings.
+func NumberedAddrs(count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = sdk.AccAddress(fmt.Sprintf("numbered_addr_%06d", i)).String()
+	}
+	return rv
 }
 
 func (s *ScopeTestSuite) TestScopeValidateBasic() {
@@ -133,6 +144,28 @@ func (s *ScopeTestSuite) TestScopeValidateBasic() {
 				RequirePartyRollup: false,
 			},
 			expErr: "parties can only be optional when require_party_rollup = true",
+		},
+		{
+			name:   "25 owners",
+			scope:  ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()), OwnerPartyList(NumberedAddrs(25)...), nil, ""),
+			expErr: "",
+		},
+		{
+			name:   "26 owners",
+			scope:  ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()), OwnerPartyList(NumberedAddrs(26)...), nil, ""),
+			expErr: "invalid scope owners: too many owners (25 max, but found 26)",
+		},
+		{
+			name: "26 owners, all the same",
+			scope: ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()),
+				OwnerPartyList(slices.Repeat([]string{s.Addr}, 26)...), nil, ""),
+			expErr: "invalid scope owners: too many owners (25 max, but found 26)",
+		},
+		{
+			name: "25 owners, first and last the same",
+			scope: ns(ScopeMetadataAddress(uuid.New()), ScopeSpecMetadataAddress(uuid.New()),
+				OwnerPartyList(append(NumberedAddrs(24), NumberedAddrs(1)[0])...), nil, ""),
+			expErr: "invalid scope owners: duplicate parties not allowed: address = " + NumberedAddrs(1)[0] + ", role = OWNER, indexes: 0, 24",
 		},
 	}
 
@@ -807,6 +840,28 @@ func (s *ScopeTestSuite) TestSessionValidateBasic() {
 				}),
 			"session audit message exceeds maximum length (expected < 200 got: 202)",
 		},
+		{
+			name:    "25 parties",
+			session: NewSession("name", sessionID, contractSpec, OwnerPartyList(NumberedAddrs(25)...), nil),
+			errMsg:  "",
+		},
+		{
+			name:    "26 parties",
+			session: NewSession("name", sessionID, contractSpec, OwnerPartyList(NumberedAddrs(26)...), nil),
+			errMsg:  "invalid session parties: too many parties (25 max, but found 26)",
+		},
+		{
+			name: "26 parties, all the same",
+			session: NewSession("name", sessionID, contractSpec,
+				OwnerPartyList(slices.Repeat([]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, 26)...), nil),
+			errMsg: "invalid session parties: too many parties (25 max, but found 26)",
+		},
+		{
+			name: "25 parties, first and last the same",
+			session: NewSession("name", sessionID, contractSpec,
+				OwnerPartyList(append(NumberedAddrs(24), NumberedAddrs(1)[0])...), nil),
+			errMsg: "duplicate parties not allowed: address = " + NumberedAddrs(1)[0] + ", role = OWNER, indexes: 0, 24",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1247,6 +1302,50 @@ func (s *ScopeTestSuite) TestValidatePartiesAreUnique() {
 		{
 			name:    "one party with capacity = 1",
 			parties: oneCapParty,
+			expErr:  "",
+		},
+		{
+			name: "two different duplicates: reports first duplicate found",
+			parties: []Party{
+				{Address: "abc", Role: 1},
+				{Address: "def", Role: 2},
+				{Address: "def", Role: 2},
+				{Address: "abc", Role: 1},
+			},
+			expErr: "duplicate parties not allowed: address = def, role = SERVICER, indexes: 1, 2",
+		},
+		{
+			name: "three of the same: reports first two",
+			parties: []Party{
+				{Address: "abc", Role: 3},
+				{Address: "def", Role: 3},
+				{Address: "abc", Role: 3},
+				{Address: "abc", Role: 3},
+			},
+			expErr: "duplicate parties not allowed: address = abc, role = INVESTOR, indexes: 0, 2",
+		},
+		{
+			name: "address contains separator and role name",
+			parties: []Party{
+				{Address: "abc", Role: 3},
+				{Address: "abc~INVESTOR", Role: 3},
+				{Address: "abc~INVESTOR~INVESTOR", Role: 3},
+			},
+			expErr: "",
+		},
+		{
+			name:    "unknown roles, different",
+			parties: []Party{{Address: "abc", Role: 98}, {Address: "abc", Role: 99}},
+			expErr:  "",
+		},
+		{
+			name:    "unknown roles, same",
+			parties: []Party{{Address: "abc", Role: 99}, {Address: "abc", Role: 99}},
+			expErr:  "duplicate parties not allowed: address = abc, role = 99, indexes: 0, 1",
+		},
+		{
+			name:    "many unique parties",
+			parties: OwnerPartyList(NumberedAddrs(1000)...),
 			expErr:  "",
 		},
 	}

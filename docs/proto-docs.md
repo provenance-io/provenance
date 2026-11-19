@@ -11948,7 +11948,7 @@ MsgAddScopeOwnerRequest is the request to add owner AccAddress to scope
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | scope MetadataAddress for updating data access |
-| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | owner parties to add to the scope |
+| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | Owner parties to add to the scope. Scopes are limited to 25 owners max. |
 | `signers` | [string](#string) | repeated | signers is the list of address of those signing this request. |
 
 
@@ -13354,7 +13354,7 @@ Scope defines a root reference for a collection of records owned by one or more 
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | Unique ID for this scope. Implements sdk.Address interface for use where addresses are required in Cosmos |
 | `specification_id` | [bytes](#bytes) |  | the scope specification that contains the specifications for data elements allowed within this scope |
-| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | These parties represent top level owners of the records within. These parties must sign any requests that modify the data within the scope. These addresses are in union with parties listed on the sessions. |
+| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | These parties represent top level owners of the records within. These parties must sign any requests that modify the data within the scope. These addresses are in union with parties listed on the sessions. Limited to 25 owners max. |
 | `data_access` | [string](#string) | repeated | Addresses in this list are authorized to receive off-chain data associated with this scope. |
 | `value_owner_address` | [string](#string) |  | The address that controls the value associated with this scope.<br>The value owner is actually tracked by the bank module using a coin with the denom "nft/<scope_id>". The value owner can be changed using WriteScope or anything that transfers funds, e.g. MsgSend.<br>During WriteScope: - If this field is empty, it indicates that there should not be a change to the value owner. I.e. Once a scope has a value owner, it will always have one (until it's deleted). - If this field has a value, the existing value owner will be looked up, and - If there's already an existing value owner, they must be a signer, and the coin will be transferred to the new value owner. - If there isn't yet a value owner, the coin will be minted and sent to the new value owner. If the scope already exists, the owners must be signers (just like changing other fields). If it's a new scope, there's no special signer limitations related to the value owner. |
 | `require_party_rollup` | [bool](#bool) |  | Whether all parties in this scope and its sessions must be present in this scope's owners field. This also enables use of optional=true scope owners and session parties. |
@@ -13377,7 +13377,7 @@ NOTE: When there are no more Records within a Scope that reference a Session, th
 | ----- | ---- | ----- | ----------- |
 | `session_id` | [bytes](#bytes) |  |  |
 | `specification_id` | [bytes](#bytes) |  | unique id of the contract specification that was used to create this session. |
-| `parties` | [Party](#provenance-metadata-v1-Party) | repeated | parties is the set of identities that signed this contract |
+| `parties` | [Party](#provenance-metadata-v1-Party) | repeated | parties is the set of identities that signed this contract. Limited to 25 parties max. |
 | `name` | [string](#string) |  | name to associate with this session execution context, typically classname |
 | `context` | [bytes](#bytes) |  | context is a field for storing client specific data associated with a session. |
 | `audit` | [AuditFields](#provenance-metadata-v1-AuditFields) |  | Created by, updated by, timestamps, version number, and related info. |

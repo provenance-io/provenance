@@ -183,7 +183,8 @@ message MsgAddScopeOwnerRequest {
   // scope MetadataAddress for updating data access
   bytes scope_id = 1 [(gogoproto.nullable) = false, (gogoproto.customtype) = "MetadataAddress"];
 
-  // owner parties to add to the scope
+  // Owner parties to add to the scope.
+  // Scopes are limited to 25 owners max.
   repeated Party owners = 2 [(gogoproto.nullable) = false];
   // signers is the list of address of those signing this request.
   repeated string signers = 3;

@@ -2,6 +2,7 @@ package types_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -336,6 +337,42 @@ func TestAddScopeOwnersValidateBasic(t *testing.T) {
 			),
 			"",
 		},
+		{
+			name: "25 owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(NumberedAddrs(25)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "",
+		},
+		{
+			name: "26 owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(NumberedAddrs(26)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: too many new owners (max 25, but found 26)",
+		},
+		{
+			name: "26 owners, all the same",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(slices.Repeat([]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, 26)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: too many new owners (max 25, but found 26)",
+		},
+		{
+			name: "duplicate owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(append(NumberedAddrs(3), NumberedAddrs(1)[0])...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: duplicate parties not allowed: address = " + NumberedAddrs(1)[0] + ", role = OWNER, indexes: 0, 3",
+		},
 	}
 
 	for _, tc := range cases {
@@ -383,6 +420,21 @@ func TestDeleteScopeOwnerValidateBasic(t *testing.T) {
 			NewMsgDeleteScopeOwnerRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			false,
 			"",
+		},
+		"25 owners": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, NumberedAddrs(25), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  false,
+			errorMsg: "",
+		},
+		"26 owners": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, NumberedAddrs(26), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "invalid owners: too many owners to delete (max 25, found 26)",
+		},
+		"26 owners, last one invalid": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, append(NumberedAddrs(25), "notabech32address"), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "invalid owners: too many owners to delete (max 25, found 26)",
 		},
 	}
 

@@ -371,7 +371,8 @@ var xxx_messageInfo_MsgDeleteScopeDataAccessResponse proto.InternalMessageInfo
 type MsgAddScopeOwnerRequest struct {
 	// scope MetadataAddress for updating data access
 	ScopeId MetadataAddress `protobuf:"bytes,1,opt,name=scope_id,json=scopeId,proto3,customtype=MetadataAddress" json:"scope_id"`
-	// owner parties to add to the scope
+	// Owner parties to add to the scope.
+	// Scopes are limited to 25 owners max.
 	Owners []Party `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners"`
 	// signers is the list of address of those signing this request.
 	Signers []string `protobuf:"bytes,3,rep,name=signers,proto3" json:"signers,omitempty"`
