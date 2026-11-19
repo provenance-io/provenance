@@ -8986,7 +8986,7 @@ MsgAddFinalizeActivateMarkerRequest defines the Msg/AddFinalizeActivateMarker re
 | `supply_fixed` | [bool](#bool) |  |  |
 | `allow_governance_control` | [bool](#bool) |  |  |
 | `allow_forced_transfer` | [bool](#bool) |  |  |
-| `required_attributes` | [string](#string) | repeated |  |
+| `required_attributes` | [string](#string) | repeated | Limited to 25 entries. |
 | `usd_cents` | [uint64](#uint64) |  | **Deprecated.**  |
 | `volume` | [uint64](#uint64) |  |  |
 | `usd_mills` | [uint64](#uint64) |  |  |
@@ -9025,7 +9025,7 @@ If being provided as a governance proposal, set the from_address to the gov modu
 | `supply_fixed` | [bool](#bool) |  |  |
 | `allow_governance_control` | [bool](#bool) |  |  |
 | `allow_forced_transfer` | [bool](#bool) |  |  |
-| `required_attributes` | [string](#string) | repeated |  |
+| `required_attributes` | [string](#string) | repeated | Limited to 25 entries. |
 | `usd_cents` | [uint64](#uint64) |  | **Deprecated.**  |
 | `volume` | [uint64](#uint64) |  |  |
 | `usd_mills` | [uint64](#uint64) |  |  |
@@ -9649,8 +9649,8 @@ add list
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `denom` | [string](#string) |  | The denomination of the marker to update. |
-| `remove_required_attributes` | [string](#string) | repeated | List of required attributes to remove from marker. |
-| `add_required_attributes` | [string](#string) | repeated | List of required attributes to add to marker. |
+| `remove_required_attributes` | [string](#string) | repeated | List of required attributes to remove from marker. Limited to 25 entries. |
+| `add_required_attributes` | [string](#string) | repeated | List of required attributes to add to marker. Limited to 25 entries. A marker can have at most 25 required attributes. |
 | `transfer_authority` | [string](#string) |  | The signer of the message. Must have transfer authority to marker or be governance module account address. |
 
 
@@ -10153,7 +10153,7 @@ MarkerAccount holds the marker configuration information in addition to a base a
 | `supply_fixed` | [bool](#bool) |  | A fixed supply will mint additional coin automatically if the total supply decreases below a set value. This may occur if the coin is burned or an account holding the coin is slashed. (default: true) |
 | `allow_governance_control` | [bool](#bool) |  | indicates that governance based control is allowed for this marker |
 | `allow_forced_transfer` | [bool](#bool) |  | Whether an admin can transfer restricted coins from a 3rd-party account without their signature. |
-| `required_attributes` | [string](#string) | repeated | list of required attributes on restricted marker in order to send and receive transfers if sender does not have transfer authority |
+| `required_attributes` | [string](#string) | repeated | list of required attributes on restricted marker in order to send and receive transfers if sender does not have transfer authority. Limited to 25 entries. |
 | `require_deposit_access` | [bool](#bool) |  | requires that an address have deposit access in order to send coins into this marker account, regardless of marker type. When false (default), only restricted markers enforce deposit access. |
 
 

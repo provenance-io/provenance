@@ -2359,6 +2359,28 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"foo2.provenance.io", "*.jackthecat.io"}),
 			expectedReqAttr:  []string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"},
 		},
+		{
+			// The marker has 4 required attributes at this point.
+			name:             "should fail, would have too many required attributes",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(22)),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			// This only works if the previous failure didn't change anything.
+			name:             "should succeed, to add elements up to the max",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(21)),
+			expectedReqAttr:  append([]string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, numberedReqAttrs(21)...),
+		},
+		{
+			name:             "should fail, at max and adding one more",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"onemore.provenance.io"}),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name:             "should succeed, at max and removing one while adding one",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{"bar.provenance.io"}, []string{"onemore.provenance.io"}),
+			expectedReqAttr:  append([]string{"*.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, append(numberedReqAttrs(21), "onemore.provenance.io")...),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -2379,6 +2401,15 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// numberedReqAttrs returns count distinct required attribute names.
+func numberedReqAttrs(count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("attr%d.provenance.io", i)
+	}
+	return rv
 }
 
 func TestGetAuthority(t *testing.T) {

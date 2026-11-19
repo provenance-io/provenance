@@ -56,7 +56,7 @@ message MarkerAccount {
   // Whether an admin can transfer restricted coins from a 3rd-party account without their signature.
   bool allow_forced_transfer = 10;
   // list of required attributes on restricted marker in order to send and receive transfers if sender does not have
-  // transfer authority
+  // transfer authority. Limited to 25 entries.
   repeated string required_attributes = 11;
   // requires that an address have deposit access in order to send coins into this marker account, regardless of marker
   // type. When false (default), only restricted markers enforce deposit access.

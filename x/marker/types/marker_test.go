@@ -201,6 +201,16 @@ func TestNewMarkerValidate(t *testing.T) {
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, []string{}),
 			nil,
 		},
+		{
+			name:   "max required attributes",
+			acc:    NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, numberedReqAttrs(MaxRequiredAttributes)),
+			expErr: nil,
+		},
+		{
+			name:   "too many required attributes",
+			acc:    NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, numberedReqAttrs(MaxRequiredAttributes+1)),
+			expErr: fmt.Errorf("too many required attributes (max 25, but found 26)"),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -738,6 +748,58 @@ func TestMarkerAccountRequireDepositAccess(t *testing.T) {
 
 			ma.SetRequireDepositAccess(tc.set)
 			assert.Equal(t, tc.exp, ma.RequiresDepositAccess(), "RequiresDepositAccess after SetRequireDepositAccess(%t)", tc.set)
+		})
+	}
+}
+
+// numberedReqAttrs returns count distinct required attribute names.
+func numberedReqAttrs(count int) []string {
+	return NumberedReqAttrs("attr", count)
+}
+
+// NumberedReqAttrs returns count distinct required attribute names that start with the given prefix.
+// It's exported (in a test file) so that it's available to the types_test package too.
+func NumberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.provenance.io", prefix, i)
+	}
+	return rv
+}
+
+func TestValidateRequiredAttributesCount(t *testing.T) {
+	tests := []struct {
+		name  string
+		field string
+		attrs []string
+		exp   string
+	}{
+		{name: "nil", field: "required attributes", attrs: nil, exp: ""},
+		{name: "empty", field: "required attributes", attrs: []string{}, exp: ""},
+		{name: "one", field: "required attributes", attrs: numberedReqAttrs(1), exp: ""},
+		{name: "max", field: "required attributes", attrs: numberedReqAttrs(MaxRequiredAttributes), exp: ""},
+		{
+			name:  "one too many",
+			field: "required attributes",
+			attrs: numberedReqAttrs(MaxRequiredAttributes + 1),
+			exp:   "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "way too many",
+			field: "things",
+			attrs: numberedReqAttrs(1000),
+			exp:   "too many things (max 25, but found 1000)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRequiredAttributesCount(tc.field, tc.attrs)
+			if len(tc.exp) > 0 {
+				assert.EqualError(t, err, tc.exp, "ValidateRequiredAttributesCount")
+			} else {
+				assert.NoError(t, err, "ValidateRequiredAttributesCount")
+			}
 		})
 	}
 }

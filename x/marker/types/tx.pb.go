@@ -159,11 +159,12 @@ type MsgAddMarkerRequest struct {
 	SupplyFixed            bool          `protobuf:"varint,8,opt,name=supply_fixed,json=supplyFixed,proto3" json:"supply_fixed,omitempty"`
 	AllowGovernanceControl bool          `protobuf:"varint,9,opt,name=allow_governance_control,json=allowGovernanceControl,proto3" json:"allow_governance_control,omitempty"`
 	AllowForcedTransfer    bool          `protobuf:"varint,10,opt,name=allow_forced_transfer,json=allowForcedTransfer,proto3" json:"allow_forced_transfer,omitempty"`
-	RequiredAttributes     []string      `protobuf:"bytes,11,rep,name=required_attributes,json=requiredAttributes,proto3" json:"required_attributes,omitempty"`
-	UsdCents               uint64        `protobuf:"varint,12,opt,name=usd_cents,json=usdCents,proto3" json:"usd_cents,omitempty"` // Deprecated: Do not use.
-	Volume                 uint64        `protobuf:"varint,13,opt,name=volume,proto3" json:"volume,omitempty"`
-	UsdMills               uint64        `protobuf:"varint,14,opt,name=usd_mills,json=usdMills,proto3" json:"usd_mills,omitempty"`
-	RequireDepositAccess   bool          `protobuf:"varint,15,opt,name=require_deposit_access,json=requireDepositAccess,proto3" json:"require_deposit_access,omitempty"`
+	// Limited to 25 entries.
+	RequiredAttributes   []string `protobuf:"bytes,11,rep,name=required_attributes,json=requiredAttributes,proto3" json:"required_attributes,omitempty"`
+	UsdCents             uint64   `protobuf:"varint,12,opt,name=usd_cents,json=usdCents,proto3" json:"usd_cents,omitempty"` // Deprecated: Do not use.
+	Volume               uint64   `protobuf:"varint,13,opt,name=volume,proto3" json:"volume,omitempty"`
+	UsdMills             uint64   `protobuf:"varint,14,opt,name=usd_mills,json=usdMills,proto3" json:"usd_mills,omitempty"`
+	RequireDepositAccess bool     `protobuf:"varint,15,opt,name=require_deposit_access,json=requireDepositAccess,proto3" json:"require_deposit_access,omitempty"`
 }
 
 func (m *MsgAddMarkerRequest) Reset()         { *m = MsgAddMarkerRequest{} }
@@ -1487,10 +1488,11 @@ type MsgAddFinalizeActivateMarkerRequest struct {
 	SupplyFixed            bool          `protobuf:"varint,7,opt,name=supply_fixed,json=supplyFixed,proto3" json:"supply_fixed,omitempty"`
 	AllowGovernanceControl bool          `protobuf:"varint,8,opt,name=allow_governance_control,json=allowGovernanceControl,proto3" json:"allow_governance_control,omitempty"`
 	AllowForcedTransfer    bool          `protobuf:"varint,9,opt,name=allow_forced_transfer,json=allowForcedTransfer,proto3" json:"allow_forced_transfer,omitempty"`
-	RequiredAttributes     []string      `protobuf:"bytes,10,rep,name=required_attributes,json=requiredAttributes,proto3" json:"required_attributes,omitempty"`
-	UsdCents               uint64        `protobuf:"varint,11,opt,name=usd_cents,json=usdCents,proto3" json:"usd_cents,omitempty"` // Deprecated: Do not use.
-	Volume                 uint64        `protobuf:"varint,12,opt,name=volume,proto3" json:"volume,omitempty"`
-	UsdMills               uint64        `protobuf:"varint,13,opt,name=usd_mills,json=usdMills,proto3" json:"usd_mills,omitempty"`
+	// Limited to 25 entries.
+	RequiredAttributes []string `protobuf:"bytes,10,rep,name=required_attributes,json=requiredAttributes,proto3" json:"required_attributes,omitempty"`
+	UsdCents           uint64   `protobuf:"varint,11,opt,name=usd_cents,json=usdCents,proto3" json:"usd_cents,omitempty"` // Deprecated: Do not use.
+	Volume             uint64   `protobuf:"varint,12,opt,name=volume,proto3" json:"volume,omitempty"`
+	UsdMills           uint64   `protobuf:"varint,13,opt,name=usd_mills,json=usdMills,proto3" json:"usd_mills,omitempty"`
 	// require_deposit_access enforces deposit-access control on coins sent into this marker regardless of marker type.
 	RequireDepositAccess bool `protobuf:"varint,14,opt,name=require_deposit_access,json=requireDepositAccess,proto3" json:"require_deposit_access,omitempty"`
 }
@@ -1845,9 +1847,10 @@ var xxx_messageInfo_MsgSupplyDecreaseProposalResponse proto.InternalMessageInfo
 type MsgUpdateRequiredAttributesRequest struct {
 	// The denomination of the marker to update.
 	Denom string `protobuf:"bytes,1,opt,name=denom,proto3" json:"denom,omitempty"`
-	// List of required attributes to remove from marker.
+	// List of required attributes to remove from marker. Limited to 25 entries.
 	RemoveRequiredAttributes []string `protobuf:"bytes,2,rep,name=remove_required_attributes,json=removeRequiredAttributes,proto3" json:"remove_required_attributes,omitempty"`
-	// List of required attributes to add to marker.
+	// List of required attributes to add to marker. Limited to 25 entries.
+	// A marker can have at most 25 required attributes.
 	AddRequiredAttributes []string `protobuf:"bytes,3,rep,name=add_required_attributes,json=addRequiredAttributes,proto3" json:"add_required_attributes,omitempty"`
 	// The signer of the message.  Must have transfer authority to marker or be governance module account address.
 	TransferAuthority string `protobuf:"bytes,4,opt,name=transfer_authority,json=transferAuthority,proto3" json:"transfer_authority,omitempty"`
