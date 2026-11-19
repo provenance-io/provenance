@@ -603,6 +603,34 @@ func TestValidateFeeRatios(t *testing.T) {
 			},
 			exp: "",
 		},
+		{
+			name: "lots of ratios with some price denoms missing from each side",
+			sellerRatios: []FeeRatio{
+				{Price: coin(100, "leela"), Fee: coin(1, "leela")},
+				{Price: coin(200, "bender"), Fee: coin(2, "bender")},
+				{Price: coin(300, "fry"), Fee: coin(3, "fry")},
+				{Price: coin(400, "amy"), Fee: coin(4, "amy")},
+				{Price: coin(500, "hermes"), Fee: coin(5, "hermes")},
+			},
+			buyerRatios: []FeeRatio{
+				{Price: coin(10, "leela"), Fee: coin(1, "leela")},
+				{Price: coin(11, "zoidberg"), Fee: coin(1, "leela")},
+				{Price: coin(12, "leela"), Fee: coin(2, "fry")},
+				{Price: coin(13, "zoidberg"), Fee: coin(2, "fry")},
+				{Price: coin(14, "fry"), Fee: coin(3, "fry")},
+				{Price: coin(15, "nibbler"), Fee: coin(3, "fry")},
+				{Price: coin(16, "zoidberg"), Fee: coin(3, "bender")},
+				{Price: coin(17, "kif"), Fee: coin(4, "bender")},
+			},
+			exp: joinErrs(
+				`denom "bender" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "amy" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "hermes" is defined in the seller settlement fee ratios but not buyer`,
+				`denom "zoidberg" is defined in the buyer settlement fee ratios but not seller`,
+				`denom "nibbler" is defined in the buyer settlement fee ratios but not seller`,
+				`denom "kif" is defined in the buyer settlement fee ratios but not seller`,
+			),
+		},
 	}
 
 	for _, tc := range tests {
@@ -1568,6 +1596,68 @@ func TestIntersectionOfFeeRatios(t *testing.T) {
 				feeRatio(5, "fan", 6, "bottle"),
 			},
 		},
+		// Cases with 10+ total entries use the map-based approach.
+		{
+			name: "five five none common",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(1, "rug", 2, "mat"), feeRatio(3, "pen", 4, "ink"), feeRatio(5, "jar", 6, "lid"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: nil,
+		},
+		{
+			name: "five five same denoms different amounts",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(10, "lamp", 2, "bag"), feeRatio(3, "kays", 40, "phone"), feeRatio(50, "fan", 60, "bottle"),
+				feeRatio(8, "cup", 7, "plate"), feeRatio(1, "desk", 9, "chair"),
+			},
+			expected: nil,
+		},
+		{
+			name: "five five two common",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(9, "desk", 1, "chair"), feeRatio(3, "pen", 4, "ink"), feeRatio(3, "kays", 4, "phone"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: []FeeRatio{feeRatio(3, "kays", 4, "phone"), feeRatio(9, "desk", 1, "chair")},
+		},
+		{
+			name: "six four duplicates in first list",
+			options1: []FeeRatio{
+				feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"), feeRatio(1, "lamp", 2, "bag"),
+				feeRatio(5, "fan", 6, "bottle"), feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone"),
+			},
+			options2: []FeeRatio{
+				feeRatio(3, "kays", 4, "phone"), feeRatio(1, "lamp", 2, "bag"), feeRatio(9, "hat", 1, "coat"),
+				feeRatio(1, "lamp", 2, "bag"),
+			},
+			expected: []FeeRatio{feeRatio(1, "lamp", 2, "bag"), feeRatio(3, "kays", 4, "phone")},
+		},
+		{
+			// These would both have the String() "1abc:2def:3ghi" and all the denoms are valid.
+			name: "ratios that would collide if their strings were used",
+			options1: []FeeRatio{
+				feeRatio(1, "abc:2def", 3, "ghi"), feeRatio(3, "kays", 4, "phone"), feeRatio(5, "fan", 6, "bottle"),
+				feeRatio(7, "cup", 8, "plate"), feeRatio(9, "desk", 1, "chair"),
+			},
+			options2: []FeeRatio{
+				feeRatio(1, "abc", 2, "def:3ghi"), feeRatio(3, "pen", 4, "ink"), feeRatio(5, "jar", 6, "lid"),
+				feeRatio(7, "sock", 8, "shoe"), feeRatio(9, "hat", 1, "coat"),
+			},
+			expected: nil,
+		},
 	}
 
 	for _, tc := range tests {
@@ -1578,6 +1668,8 @@ func TestIntersectionOfFeeRatios(t *testing.T) {
 			}
 			require.NotPanics(t, testFunc, "IntersectionOfFeeRatios")
 			assert.Equal(t, tc.expected, actual, "IntersectionOfFeeRatios result")
+			naive := intersection(tc.options1, tc.options2, FeeRatio.Equals)
+			assert.Equal(t, naive, actual, "IntersectionOfFeeRatios result compared to naive intersection")
 		})
 	}
 }

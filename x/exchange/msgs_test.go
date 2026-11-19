@@ -2548,6 +2548,25 @@ func TestMsgMarketManagePermissionsRequest_ValidateBasic_ExactErrors(t *testing.
 	}
 }
 
+// numberedCoins returns count valid coins, each with a distinct denom that starts with the given prefix.
+func numberedCoins(prefix string, count int) []sdk.Coin {
+	rv := make([]sdk.Coin, count)
+	for i := range rv {
+		rv[i] = sdk.NewInt64Coin(fmt.Sprintf("%s%d", prefix, i), int64(i+1))
+	}
+	return rv
+}
+
+// numberedSellerRatios returns count valid fee ratios, each with a distinct denom that starts with
+// the given prefix, and with the price and fee having the same denom (as required for seller ratios).
+func numberedSellerRatios(prefix string, count int) []FeeRatio {
+	rv := make([]FeeRatio, count)
+	for i, c := range numberedCoins(prefix, count) {
+		rv[i] = FeeRatio{Price: c.AddAmount(sdkmath.NewInt(100)), Fee: c}
+	}
+	return rv
+}
+
 // numberedAddrs returns count distinct bech32 addresses that start with the given prefix.
 func numberedAddrs(prefix string, count int) []string {
 	rv := make([]string, count)
@@ -3893,6 +3912,47 @@ func TestMsgGovManageFeesRequest_ValidateBasic(t *testing.T) {
 				"invalid commitment settlement bips 12345: exceeds max of 10000",
 				"invalid commitment settlement bips 12345: must be zero when unset_fee_commitment_settlement_bips is true",
 			},
+		},
+		{
+			name: "lots of flat fees: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:              authority,
+				MarketId:               1,
+				AddFeeCreateAskFlat:    append(numberedCoins("add", 10), coin(5, "same")),
+				RemoveFeeCreateAskFlat: append(numberedCoins("rem", 10), coin(5, "same")),
+			},
+			expErr: []string{"cannot add and remove the same create-ask flat fee options 5same"},
+		},
+		{
+			name: "lots of seller ratios: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:                       authority,
+				MarketId:                        1,
+				AddFeeSellerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(10, "same", 1, "same")),
+				RemoveFeeSellerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(10, "same", 1, "same")),
+			},
+			expErr: []string{"cannot add and remove the same seller settlement fee ratios 10same:1same"},
+		},
+		{
+			name: "lots of buyer ratios: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:                      authority,
+				MarketId:                       1,
+				AddFeeBuyerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(10, "same", 1, "other")),
+				RemoveFeeBuyerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(10, "same", 1, "other")),
+			},
+			expErr: []string{"cannot add and remove the same buyer settlement fee ratios 10same:1other"},
+		},
+		{
+			// Their String()s are both "1abc:2def:3ghi", but they're different ratios.
+			name: "lots of buyer ratios: add and remove ratios with the same string",
+			msg: MsgGovManageFeesRequest{
+				Authority:                      authority,
+				MarketId:                       1,
+				AddFeeBuyerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(1, "abc:2def", 3, "ghi")),
+				RemoveFeeBuyerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(1, "abc", 2, "def:3ghi")),
+			},
+			expErr: nil,
 		},
 	}
 

@@ -120,11 +120,13 @@ func ValidateFeeRatios(sellerRatios, buyerRatios []FeeRatio) error {
 		return errors.Join(errs...)
 	}
 
-	// Make sure the denoms in the prices are the same in the two list.
+	// Make sure the denoms in the prices are the same in the two lists.
 	// For the seller ones, we know there's only one entry per denom.
+	sellerPriceDenomsMap := make(map[string]bool, len(sellerRatios))
 	sellerPriceDenoms := make([]string, len(sellerRatios))
 	for i, ratio := range sellerRatios {
 		sellerPriceDenoms[i] = ratio.Price.Denom
+		sellerPriceDenomsMap[ratio.Price.Denom] = true
 	}
 
 	// For the buyer ones, there can be multiple per price denom.
@@ -138,13 +140,13 @@ func ValidateFeeRatios(sellerRatios, buyerRatios []FeeRatio) error {
 	}
 
 	for _, denom := range sellerPriceDenoms {
-		if !ContainsString(buyerPriceDenoms, denom) {
+		if !buyerPriceDenomsMap[denom] {
 			errs = append(errs, fmt.Errorf("denom %q is defined in the seller settlement fee ratios but not buyer", denom))
 		}
 	}
 
 	for _, denom := range buyerPriceDenoms {
-		if !ContainsString(sellerPriceDenoms, denom) {
+		if !sellerPriceDenomsMap[denom] {
 			errs = append(errs, fmt.Errorf("denom %q is defined in the buyer settlement fee ratios but not seller", denom))
 		}
 	}
@@ -334,7 +336,22 @@ func (r FeeRatio) ApplyToLoosely(price sdk.Coin) (sdk.Coin, error) {
 
 // IntersectionOfFeeRatios returns each FeeRatio entry that is in both lists.
 func IntersectionOfFeeRatios(list1, list2 []FeeRatio) []FeeRatio {
-	return intersection(list1, list2, FeeRatio.Equals)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(list1)+len(list2) < 10 {
+		return intersection(list1, list2, FeeRatio.Equals)
+	}
+	return intersectionByKey(list1, list2, newFeeRatioKey)
+}
+
+// a feeRatioKey is a struct used to represent a FeeRatio and can be used as the key in a map.
+type feeRatioKey struct{ price, fee coinKey }
+
+// newFeeRatioKey creates a new feeRatioKey for the provided FeeRatio.
+func newFeeRatioKey(feeRatio FeeRatio) feeRatioKey {
+	return feeRatioKey{
+		price: newCoinKey(feeRatio.Price),
+		fee:   newCoinKey(feeRatio.Fee),
+	}
 }
 
 // ContainsFeeRatio returns true if the fee ratio to find is in the vals slice.
@@ -650,27 +667,7 @@ func IntersectionOfAttributes(list1, list2 []string) []string {
 	if len(list1)+len(list2) < 10 {
 		return intersection(list1, list2, strings.EqualFold)
 	}
-
-	// With 10 or more total entries, use a map of the list2 items for easier lookup.
-	// The output from this should be the same as the output from intersection(list1, list2, strings.EqualFold),
-	// it's just that this takes less processing (but more memory).
-	list2Map := make(map[string]struct{})
-	for _, val2 := range list2 {
-		list2Map[strings.ToLower(val2)] = struct{}{}
-	}
-	rvMap := make(map[string]struct{})
-	var rv []string
-	for _, val1 := range list1 {
-		lc1 := strings.ToLower(val1)
-		if _, alreadyInRV := rvMap[lc1]; alreadyInRV {
-			continue
-		}
-		if _, found := list2Map[lc1]; found {
-			rv = append(rv, val1)
-			rvMap[lc1] = struct{}{}
-		}
-	}
-	return rv
+	return intersectionByKey(list1, list2, strings.ToLower)
 }
 
 // ValidateAddRemoveReqAttrs returns an error if the toAdd list has an invalid

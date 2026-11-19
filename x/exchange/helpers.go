@@ -29,6 +29,28 @@ func intersection[T any](list1, list2 []T, equals func(T, T) bool) []T {
 	return rv
 }
 
+// intersectionByKey returns each entry that is in both lists.
+// Entries where the key func returns the same value are considered equal.
+// This gives the same result as intersection when the key matches the equals func, but with better performance.
+func intersectionByKey[T any, K comparable](list1, list2 []T, key func(T) K) []T {
+	list2Map := make(map[K]struct{})
+	for _, val2 := range list2 {
+		list2Map[key(val2)] = struct{}{}
+	}
+	rvMap := make(map[K]struct{})
+	var rv []T
+	for _, val1 := range list1 {
+		k1 := key(val1)
+		if _, found := list2Map[k1]; found {
+			if _, alreadyInRV := rvMap[k1]; !alreadyInRV {
+				rv = append(rv, val1)
+				rvMap[k1] = struct{}{}
+			}
+		}
+	}
+	return rv
+}
+
 // EqualsUint64 returns true if the two uint64 values provided are equal.
 func EqualsUint64(a, b uint64) bool {
 	return a == b
@@ -45,26 +67,7 @@ func IntersectionUint64(a, b []uint64) []uint64 {
 	if len(a)+len(b) < 10 {
 		return intersection(a, b, EqualsUint64)
 	}
-
-	// With 10 or more total entries, use a map of the b items for easier lookup.
-	// The output from this should be the same as the output from intersection(a, b, EqualsUint64),
-	// it's just that this takes less processing (but more memory).
-	bMap := make(map[uint64]struct{})
-	for _, bVal := range b {
-		bMap[bVal] = struct{}{}
-	}
-	rvMap := make(map[uint64]struct{})
-	var rv []uint64
-	for _, aVal := range a {
-		if _, alreadyInRV := rvMap[aVal]; alreadyInRV {
-			continue
-		}
-		if _, found := bMap[aVal]; found {
-			rv = append(rv, aVal)
-			rvMap[aVal] = struct{}{}
-		}
-	}
-	return rv
+	return intersectionByKey(a, b, func(n uint64) uint64 { return n })
 }
 
 // ContainsString returns true if the string to find is in the vals slice.
@@ -84,8 +87,18 @@ func CoinEquals(a, b sdk.Coin) bool {
 
 // IntersectionOfCoin returns each sdk.Coin entry that is in both lists.
 func IntersectionOfCoin(list1, list2 []sdk.Coin) []sdk.Coin {
-	return intersection(list1, list2, CoinEquals)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(list1)+len(list2) < 10 {
+		return intersection(list1, list2, CoinEquals)
+	}
+	return intersectionByKey(list1, list2, newCoinKey)
 }
+
+// a coinKey is a struct used to represent a coin and can be used as the key in a map.
+type coinKey struct{ denom, amount string }
+
+// newCoinKey creates a new coinKey for the provided coin.
+func newCoinKey(c sdk.Coin) coinKey { return coinKey{denom: c.Denom, amount: c.Amount.String()} }
 
 // ContainsCoin returns true if the coin to find is in the vals slice.
 func ContainsCoin(vals []sdk.Coin, toFind sdk.Coin) bool {
