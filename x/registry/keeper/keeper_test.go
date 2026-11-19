@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -306,6 +307,106 @@ func (s *KeeperTestSuite) TestRevokeRole() {
 				s.Require().NoError(err)
 				s.Require().Equal(tc.expHasRole, hasRole)
 			}
+		})
+	}
+}
+
+// TestGrantAndRevokeRole_ManyAddresses checks the exact addresses stored for a role after granting
+// or revoking with lots of existing and provided addresses.
+func (s *KeeperTestSuite) TestGrantAndRevokeRole_ManyAddresses() {
+	servicer := types.RegistryRole_REGISTRY_ROLE_SERVICER
+	addrs := func(start, end int) []string {
+		rv := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			rv = append(rv, sdk.AccAddress(fmt.Sprintf("role_addr_%04d______", i)).String())
+		}
+		return rv
+	}
+	// everyOther returns every other address in the provided list, starting with the one at the given index.
+	everyOther := func(vals []string, start int) []string {
+		var rv []string
+		for i := start; i < len(vals); i += 2 {
+			rv = append(rv, vals[i])
+		}
+		return rv
+	}
+
+	tests := []struct {
+		name     string
+		existing []string
+		toGrant  []string
+		toRevoke []string
+		expErr   error
+		expAddrs []string
+	}{
+		{
+			name:     "grant: many new addresses to a role with many existing",
+			existing: addrs(0, 100),
+			toGrant:  addrs(100, 150),
+			expAddrs: addrs(0, 150),
+		},
+		{
+			name:     "grant: last new address already has the role",
+			existing: addrs(0, 100),
+			toGrant:  append(addrs(100, 149), addrs(99, 100)...),
+			expErr:   types.ErrAddressAlreadyHasRole,
+			expAddrs: addrs(0, 100),
+		},
+		{
+			name:     "revoke: every other address from many",
+			existing: addrs(0, 100),
+			toRevoke: everyOther(addrs(0, 100), 1),
+			expAddrs: everyOther(addrs(0, 100), 0),
+		},
+		{
+			name:     "revoke: many addresses given in reverse order",
+			existing: addrs(0, 100),
+			toRevoke: []string{addrs(90, 91)[0], addrs(50, 51)[0], addrs(10, 11)[0], addrs(0, 1)[0]},
+			expAddrs: func() []string {
+				rv := addrs(1, 10)
+				rv = append(rv, addrs(11, 50)...)
+				rv = append(rv, addrs(51, 90)...)
+				return append(rv, addrs(91, 100)...)
+			}(),
+		},
+		{
+			name:     "revoke: one address does not have the role",
+			existing: addrs(0, 100),
+			toRevoke: append(addrs(0, 49), addrs(100, 101)...),
+			expErr:   types.ErrAddressDoesNotHaveRole,
+			expAddrs: addrs(0, 100),
+		},
+		{
+			name:     "revoke: all addresses",
+			existing: addrs(0, 100),
+			toRevoke: addrs(0, 100),
+			expAddrs: nil,
+		},
+	}
+
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			key := &types.RegistryKey{AssetClassId: "many-addrs-class", NftId: fmt.Sprintf("many-addrs-nft-%d", i)}
+			originator := types.RolesEntry{Role: types.RegistryRole_REGISTRY_ROLE_ORIGINATOR, Addresses: []string{s.user1}}
+			err := s.app.RegistryKeeper.CreateRegistry(s.ctx, key, []types.RolesEntry{originator, {Role: servicer, Addresses: tc.existing}})
+			s.Require().NoError(err, "setup: CreateRegistry")
+
+			if len(tc.toGrant) > 0 {
+				err = s.app.RegistryKeeper.GrantRole(s.ctx, key, servicer, tc.toGrant)
+			} else {
+				err = s.app.RegistryKeeper.RevokeRole(s.ctx, key, servicer, tc.toRevoke)
+			}
+			if tc.expErr != nil {
+				s.Require().ErrorIs(err, tc.expErr)
+			} else {
+				s.Require().NoError(err)
+			}
+
+			entry, err := s.app.RegistryKeeper.GetRegistry(s.ctx, key)
+			s.Require().NoError(err, "GetRegistry")
+			s.Require().NotNil(entry, "GetRegistry result")
+			s.Assert().Equal(tc.expAddrs, entry.GetRoleAddrs(servicer), "addresses with the servicer role")
+			s.Assert().Equal([]string{s.user1}, entry.GetRoleAddrs(types.RegistryRole_REGISTRY_ROLE_ORIGINATOR), "addresses with the originator role")
 		})
 	}
 }
