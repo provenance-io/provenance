@@ -172,6 +172,43 @@ func TestMarket_Validate(t *testing.T) {
 			expErr: []string{`invalid create-commitment required attribute "this-attr-waaaaaah"`},
 		},
 		{
+			name: "max required attributes",
+			market: Market{
+				ReqAttrCreateAsk:        NumberedReqAttrs("ask", MaxReqAttrs),
+				ReqAttrCreateBid:        NumberedReqAttrs("bid", MaxReqAttrs),
+				ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs),
+			},
+			expErr: nil,
+		},
+		{
+			name:   "too many ask required attributes",
+			market: Market{ReqAttrCreateAsk: NumberedReqAttrs("ask", MaxReqAttrs+1)},
+			expErr: []string{"too many create-ask required attributes (max 25, but found 26)"},
+		},
+		{
+			name:   "too many bid required attributes",
+			market: Market{ReqAttrCreateBid: NumberedReqAttrs("bid", MaxReqAttrs+1)},
+			expErr: []string{"too many create-bid required attributes (max 25, but found 26)"},
+		},
+		{
+			name:   "too many commitment required attributes",
+			market: Market{ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs+1)},
+			expErr: []string{"too many create-commitment required attributes (max 25, but found 26)"},
+		},
+		{
+			name: "too many of all required attributes",
+			market: Market{
+				ReqAttrCreateAsk:        NumberedReqAttrs("ask", MaxReqAttrs+1),
+				ReqAttrCreateBid:        NumberedReqAttrs("bid", MaxReqAttrs+2),
+				ReqAttrCreateCommitment: NumberedReqAttrs("com", MaxReqAttrs+3),
+			},
+			expErr: []string{
+				"too many create-ask required attributes (max 25, but found 26)",
+				"too many create-bid required attributes (max 25, but found 27)",
+				"too many create-commitment required attributes (max 25, but found 28)",
+			},
+		},
+		{
 			name: "multiple errors",
 			market: Market{
 				MarketDetails:             MarketDetails{Name: strings.Repeat("n", MaxName+1)},
@@ -3659,12 +3696,82 @@ func TestValidateReqAttrs(t *testing.T) {
 				`invalid ♪ but a bit ain't one ♪ required attribute "*.ex-am-ple.pb"`,
 			),
 		},
+		{
+			name:  "max entries",
+			field: "FEYULD",
+			attrs: NumberedReqAttrs("max", MaxReqAttrs),
+			exp:   "",
+		},
+		{
+			name:  "one too many entries",
+			field: "FEYULD",
+			attrs: NumberedReqAttrs("over", MaxReqAttrs+1),
+			exp:   "too many FEYULD required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "one too many entries, some invalid and duplicated",
+			field: "FEYULD",
+			attrs: append(NumberedReqAttrs("over", MaxReqAttrs-1), "x.*.wildcard", "over0.attr"),
+			exp:   "too many FEYULD required attributes (max 25, but found 26)",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateReqAttrs(tc.field, tc.attrs)
 			assertions.AssertErrorValue(t, err, tc.exp, "ValidateReqAttrs")
+		})
+	}
+}
+
+// NumberedReqAttrs returns count distinct, valid, normalized required attributes that start with the given prefix.
+func NumberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.attr", prefix, i)
+	}
+	return rv
+}
+
+func TestValidateReqAttrsLen(t *testing.T) {
+	tests := []struct {
+		name  string
+		field string
+		attrs []string
+		exp   string
+	}{
+		{name: "nil list", field: "fieldname", attrs: nil, exp: ""},
+		{name: "empty list", field: "fieldname", attrs: []string{}, exp: ""},
+		{name: "one entry", field: "fieldname", attrs: []string{"one.attr"}, exp: ""},
+		{name: "max entries", field: "fieldname", attrs: NumberedReqAttrs("a", MaxReqAttrs), exp: ""},
+		{
+			name:  "one too many entries",
+			field: "fieldname",
+			attrs: NumberedReqAttrs("a", MaxReqAttrs+1),
+			exp:   "too many fieldname required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "way too many entries",
+			field: "other field",
+			attrs: NumberedReqAttrs("a", 1000),
+			exp:   "too many other field required attributes (max 25, but found 1000)",
+		},
+		{
+			name:  "too many entries, all invalid and the same",
+			field: "fieldname",
+			attrs: slices.Repeat([]string{"x.*.wildcard"}, MaxReqAttrs+1),
+			exp:   "too many fieldname required attributes (max 25, but found 26)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			testFunc := func() {
+				err = ValidateReqAttrsLen(tc.field, tc.attrs)
+			}
+			require.NotPanics(t, testFunc, "ValidateReqAttrsLen")
+			assertions.AssertErrorValue(t, err, tc.exp, "ValidateReqAttrsLen")
 		})
 	}
 }
@@ -3820,6 +3927,42 @@ func TestIntersectionOfAttributes(t *testing.T) {
 			options2: []string{"one", "one", "one"},
 			expected: []string{"one"},
 		},
+		{
+			name:     "six to six: none in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "eight", "nine", "ten", "eleven", "twelve"},
+			expected: nil,
+		},
+		{
+			name:     "six to six: one in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "eight", "four", "ten", "eleven", "twelve"},
+			expected: []string{"four"},
+		},
+		{
+			name:     "six to six: two in common",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"seven", "five", "nine", "ten", "two", "twelve"},
+			expected: []string{"two", "five"},
+		},
+		{
+			name:     "six to six: all equal",
+			options1: []string{"one", "one", "one", "one", "one", "one"},
+			options2: []string{"one", "one", "one", "one", "one", "one"},
+			expected: []string{"one"},
+		},
+		{
+			name:     "six to six: case ignored",
+			options1: []string{"one", "two", "three", "four", "five", "six"},
+			options2: []string{"ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX"},
+			expected: []string{"one", "two", "three", "four", "five", "six"},
+		},
+		{
+			name:     "six to six: case ignored in same list",
+			options1: []string{"one", "One", "ONE", "four", "five", "six"},
+			options2: []string{"seven", "eight", "oNe", "ten", "eleven", "twelve"},
+			expected: []string{"one"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -3887,6 +4030,64 @@ func TestValidateAddRemoveReqAttrs(t *testing.T) {
 			toAdd:    []string{"one", "SEvEN", "two", "three"},
 			toRemove: []string{"four", "five", "six", "Two", "seven"},
 			expErr:   "cannot add and remove the same -<({[FIELD]})>- required attributes \"SEvEN\",\"two\"",
+		},
+		{
+			name:     "entries in both lists differently cased: 10+ total entries",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    append(NumberedReqAttrs("add", 6), "same.attr"),
+			toRemove: append(NumberedReqAttrs("rem", 6), "SAME.attr"),
+			expErr:   "cannot add and remove the same -<({[FIELD]})>- required attributes \"same.attr\"",
+		},
+		{
+			name:     "max to add and max to remove",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs),
+		},
+		{
+			name:     "too many to add",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs+1),
+			toRemove: NumberedReqAttrs("rem", 1),
+			expErr:   "too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many to remove",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", 1),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs+1),
+			expErr:   "too many -<({[FIELD]})>- to remove required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many to remove: invalid entries",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    nil,
+			toRemove: slices.Repeat([]string{"this has too many spaces"}, MaxReqAttrs+1),
+			expErr:   "too many -<({[FIELD]})>- to remove required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "too many in both lists",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    NumberedReqAttrs("add", MaxReqAttrs+1),
+			toRemove: NumberedReqAttrs("rem", MaxReqAttrs+2),
+			expErr: joinErrs(
+				"too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+				"too many -<({[FIELD]})>- to remove required attributes (max 25, but found 27)",
+			),
+		},
+		{
+			name:     "too many to add and same entry in both: only the length error",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    append(NumberedReqAttrs("add", MaxReqAttrs), "same.attr"),
+			toRemove: []string{"same.attr"},
+			expErr:   "too many -<({[FIELD]})>- to add required attributes (max 25, but found 26)",
+		},
+		{
+			name:     "invalid to-add entry and same entry in both: only the invalid error",
+			field:    "-<({[FIELD]})>-",
+			toAdd:    []string{"this has too many spaces", "same.attr"},
+			toRemove: []string{"same.attr"},
+			expErr:   "invalid -<({[FIELD]})>- to add required attribute \"this has too many spaces\"",
 		},
 	}
 

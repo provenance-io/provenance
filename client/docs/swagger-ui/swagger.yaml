@@ -3317,7 +3317,7 @@ paths:
                       create an ask order in this market.
 
                       If the list is empty, any account can create ask orders in
-                      this market.
+                      this market. Max is 25 entries.
 
 
                       An entry that starts with "*." will match any attributes
@@ -3337,7 +3337,7 @@ paths:
                       create a bid order in this market.
 
                       If the list is empty, any account can create bid orders in
-                      this market.
+                      this market. Max is 25 entries.
 
 
                       An entry that starts with "*." will match any attributes
@@ -3432,7 +3432,7 @@ paths:
                       in order to create a commitment in this market.
 
                       If the list is empty, any account can create commitments
-                      in this market.
+                      in this market. Max is 25 entries.
 
 
                       An entry that starts with "*." will match any attributes
@@ -10727,7 +10727,7 @@ paths:
             ask order in this market.
 
             If the list is empty, any account can create ask orders in this
-            market.
+            market. Max is 25 entries.
 
 
             An entry that starts with "*." will match any attributes that end
@@ -10750,7 +10750,7 @@ paths:
             bid order in this market.
 
             If the list is empty, any account can create bid orders in this
-            market.
+            market. Max is 25 entries.
 
 
             An entry that starts with "*." will match any attributes that end
@@ -10828,7 +10828,7 @@ paths:
             create a commitment in this market.
 
             If the list is empty, any account can create commitments in this
-            market.
+            market. Max is 25 entries.
 
 
             An entry that starts with "*." will match any attributes that end
@@ -80605,7 +80605,7 @@ definitions:
           order in this market.
 
           If the list is empty, any account can create ask orders in this
-          market.
+          market. Max is 25 entries.
 
 
           An entry that starts with "*." will match any attributes that end with
@@ -80625,7 +80625,7 @@ definitions:
           order in this market.
 
           If the list is empty, any account can create bid orders in this
-          market.
+          market. Max is 25 entries.
 
 
           An entry that starts with "*." will match any attributes that end with
@@ -80716,7 +80716,7 @@ definitions:
           create a commitment in this market.
 
           If the list is empty, any account can create commitments in this
-          market.
+          market. Max is 25 entries.
 
 
           An entry that starts with "*." will match any attributes that end with
@@ -81083,7 +81083,7 @@ definitions:
               ask order in this market.
 
               If the list is empty, any account can create ask orders in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end
@@ -81103,7 +81103,7 @@ definitions:
               bid order in this market.
 
               If the list is empty, any account can create bid orders in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end
@@ -81197,7 +81197,7 @@ definitions:
               to create a commitment in this market.
 
               If the list is empty, any account can create commitments in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end
@@ -83332,7 +83332,7 @@ definitions:
               ask order in this market.
 
               If the list is empty, any account can create ask orders in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end
@@ -83352,7 +83352,7 @@ definitions:
               bid order in this market.
 
               If the list is empty, any account can create bid orders in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end
@@ -83446,7 +83446,7 @@ definitions:
               to create a commitment in this market.
 
               If the list is empty, any account can create commitments in this
-              market.
+              market. Max is 25 entries.
 
 
               An entry that starts with "*." will match any attributes that end

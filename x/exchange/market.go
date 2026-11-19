@@ -26,6 +26,9 @@ const (
 
 	// MaxBips is the maximum bips value. 10,000 basis points = 100%.
 	MaxBips = uint32(10_000)
+
+	// MaxReqAttrs is the maximum number of required attributes that a market is allowed (per field).
+	MaxReqAttrs = 25
 )
 
 var (
@@ -603,8 +606,19 @@ func ValidateReqAttrsAreNormalized(field string, attrs []string) error {
 	return errors.Join(errs...)
 }
 
+// ValidateReqAttrsLen returns an error if the attrs list has too many entries.
+func ValidateReqAttrsLen(field string, attrs []string) error {
+	if len(attrs) > MaxReqAttrs {
+		return fmt.Errorf("too many %s required attributes (max %d, but found %d)", field, MaxReqAttrs, len(attrs))
+	}
+	return nil
+}
+
 // ValidateReqAttrs makes sure that each provided attribute is valid and that no duplicate entries are provided.
 func ValidateReqAttrs(field string, attrs []string) error {
+	if err := ValidateReqAttrsLen(field, attrs); err != nil {
+		return err
+	}
 	var errs []error
 	seen := make(map[string]bool, len(attrs))
 	bad := make(map[string]bool)
@@ -630,7 +644,31 @@ func ValidateReqAttrs(field string, attrs []string) error {
 // IntersectionOfAttributes returns each attribute that is in both lists.
 // Casing is ignored. Returned values will have the casing that the entry has in list1.
 func IntersectionOfAttributes(list1, list2 []string) []string {
-	return intersection(list1, list2, strings.EqualFold)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(list1)+len(list2) < 10 {
+		return intersection(list1, list2, strings.EqualFold)
+	}
+
+	// With 10 or more total entries, use a map of the list2 items for easier lookup.
+	// The output from this should be the same as the output from intersection(list1, list2, strings.EqualFold),
+	// it's just that this takes less processing (but more memory).
+	list2Map := make(map[string]struct{})
+	for _, val2 := range list2 {
+		list2Map[strings.ToLower(val2)] = struct{}{}
+	}
+	rvMap := make(map[string]struct{})
+	var rv []string
+	for _, val1 := range list1 {
+		lc1 := strings.ToLower(val1)
+		if _, alreadyInRV := rvMap[lc1]; alreadyInRV {
+			continue
+		}
+		if _, found := list2Map[lc1]; found {
+			rv = append(rv, val1)
+			rvMap[lc1] = struct{}{}
+		}
+	}
+	return rv
 }
 
 // ValidateAddRemoveReqAttrs returns an error if the toAdd list has an invalid
@@ -640,10 +678,15 @@ func ValidateAddRemoveReqAttrs(field string, toAdd, toRemove []string) error {
 	if err := ValidateReqAttrs(field+" to add", toAdd); err != nil {
 		errs = append(errs, err)
 	}
-	// attributes are lower-cased during attribute, so we should use a case-insensitive matcher.
-	shared := IntersectionOfAttributes(toAdd, toRemove)
-	if len(shared) > 0 {
-		errs = append(errs, fmt.Errorf("cannot add and remove the same %s required attributes \"%s\"", field, strings.Join(shared, "\",\"")))
+	// We only check the length of the toRemove list because we should be able to remove entries that somehow become invalid.
+	if err := ValidateReqAttrsLen(field+" to remove", toRemove); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) == 0 {
+		shared := IntersectionOfAttributes(toAdd, toRemove)
+		if len(shared) > 0 {
+			errs = append(errs, fmt.Errorf("cannot add and remove the same %s required attributes \"%s\"", field, strings.Join(shared, "\",\"")))
+		}
 	}
 	return errors.Join(errs...)
 }
