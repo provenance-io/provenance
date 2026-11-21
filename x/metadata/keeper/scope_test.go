@@ -1306,6 +1306,7 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 		name     string
 		existing *types.Scope
 		proposed types.Scope
+		usdMills uint64
 		signers  []string
 		authzK   *MockAuthzKeeper
 		bankK    *MockBankKeeper
@@ -1848,6 +1849,15 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 			// The second signer should be ignored for value owner signer checking because first is a smart contract.
 			errorMsg: "missing signature from existing value owner \"" + s.user1 + "\"",
 		},
+		{
+			name:     "scope unchanged, but nav provided, wrong signer",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			usdMills: 1,
+			signers:  []string{s.user2},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			errorMsg: "missing signature: " + s.user1,
+		},
 	}
 
 	for _, tc := range cases {
@@ -1878,8 +1888,9 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 			}
 
 			msg := &types.MsgWriteScopeRequest{
-				Scope:   tc.proposed,
-				Signers: tc.signers,
+				Scope:    tc.proposed,
+				Signers:  tc.signers,
+				UsdMills: tc.usdMills,
 			}
 			var addrs []sdk.AccAddress
 			testFunc := func() {
