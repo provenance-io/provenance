@@ -37,7 +37,7 @@ require (
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cast v1.10.0
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
+	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/text v0.44.0
@@ -423,6 +423,9 @@ require (
 )
 
 replace (
+	// This can be removed once we bump the SDK to v0.54 or greater.
+	cosmossdk.io/x/feegrant => github.com/provenance-io/cosmos-sdk/x/feegrant v0.2.0-pio-1
+
 	// Use cosmos fork of keyring (because the SDK does).
 	github.com/99designs/keyring => github.com/cosmos/keyring v1.2.0
 
