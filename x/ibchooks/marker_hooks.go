@@ -48,9 +48,13 @@ func (h MarkerHooks) AddMarker(ctx sdktypes.Context, packet exported.PacketI, ib
 	if !strings.HasPrefix(ibcDenom, "ibc/") {
 		return nil
 	}
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
+	if err != nil {
+		return err
+	}
 
 	// If we already have a marker, we're good here.
-	if marker := h.MarkerKeeper.GetMarkerByDenomOrNil(ctx, ibcDenom); marker != nil {
+	if marker := h.MarkerKeeper.GetMarkerOrNil(ctx, markerAddr); marker != nil {
 		return nil
 	}
 	return h.createNewIbcMarker(ctx, data, ibcDenom, packet, ibcKeeper)
