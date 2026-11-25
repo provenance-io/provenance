@@ -591,7 +591,7 @@ func New(
 	app.ExchangeKeeper = exchangekeeper.NewKeeper(
 		appCodec, keys[exchange.StoreKey], authtypes.FeeCollectorName,
 		app.AccountKeeper, app.AttributeKeeper, app.BankKeeper, app.HoldKeeper, app.MarkerKeeper,
-		app.MetadataKeeper,
+		app.MetadataKeeper, pioconfig.GetProvConfig().FeeDenom,
 	)
 
 	// MarkerKeeper needs ExchangeKeeper for the MsgWithdrawRequest commitment feature.

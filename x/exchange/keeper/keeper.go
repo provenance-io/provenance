@@ -16,7 +16,6 @@ import (
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	"github.com/cosmos/gogoproto/proto"
 
-	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/x/exchange"
 )
 
@@ -41,12 +40,13 @@ type Keeper struct {
 
 	authority        string
 	feeCollectorName string
+	feeDenom         string
 }
 
 func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, feeCollectorName string,
 	accountKeeper exchange.AccountKeeper, attrKeeper exchange.AttributeKeeper,
 	bankKeeper exchange.BankKeeper, holdKeeper exchange.HoldKeeper, markerKeeper exchange.MarkerKeeper,
-	metadataKeeper exchange.MetadataKeeper,
+	metadataKeeper exchange.MetadataKeeper, feeDenom string,
 ) Keeper {
 	rv := Keeper{
 		cdc:              cdc,
@@ -59,6 +59,7 @@ func NewKeeper(cdc codec.BinaryCodec, storeKey storetypes.StoreKey, feeCollector
 		metadataKeeper:   metadataKeeper,
 		authority:        authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 		feeCollectorName: feeCollectorName,
+		feeDenom:         feeDenom,
 	}
 	return rv
 }
@@ -315,10 +316,9 @@ func (k Keeper) CollectFees(ctx sdk.Context, marketID uint32, inputs []banktypes
 // sendExchangeSplit transfers the exchange's cut of some fees out of the market account.
 // The fee denom goes to the fee collector, and everything else goes to the exchange module account.
 func (k Keeper) sendExchangeSplit(ctx sdk.Context, marketAddr sdk.AccAddress, amt sdk.Coins) error {
-	feeDenom := pioconfig.GetProvConfig().FeeDenom
 	var toFeeCollector, toExchange sdk.Coins
 	for _, coin := range amt {
-		if coin.Denom == feeDenom {
+		if coin.Denom == k.feeDenom {
 			toFeeCollector = append(toFeeCollector, coin)
 		} else {
 			toExchange = append(toExchange, coin)
