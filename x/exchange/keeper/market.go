@@ -1456,6 +1456,7 @@ func (k Keeper) CreateMarket(ctx sdk.Context, market exchange.Market) (uint32, e
 		market.MarketId = nextMarketID(store)
 	}
 
+	// Should not exist yet (or if exists must not be a market and must have a zero sequence number)
 	marketAddr := exchange.GetMarketAddress(market.MarketId)
 	acct := k.accountKeeper.GetAccount(ctx, marketAddr)
 	if acct != nil {
@@ -1465,6 +1466,7 @@ func (k Keeper) CreateMarket(ctx sdk.Context, market exchange.Market) (uint32, e
 			// account exists, is not a market, and has been signed for.
 			return 0, fmt.Errorf("account at %s is not a market account (should be market %d)", marketAddr, market.MarketId)
 		}
+		// Any other type of account gets overwritten with the market account.
 	}
 
 	marketAcc := &exchange.MarketAccount{

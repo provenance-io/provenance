@@ -62,6 +62,7 @@ func (k Keeper) AddMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) e
 			// account exists, is not a marker, and has been signed for
 			return fmt.Errorf("account at %s is not a marker account", markerAddress.String())
 		}
+		// Any other type of account gets overwritten with the marker account.
 	}
 
 	// set base account number
