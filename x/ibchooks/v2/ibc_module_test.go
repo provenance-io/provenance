@@ -927,3 +927,25 @@ func TestOnRecvPacket_SquattedMarkerAddr(t *testing.T) {
 	require.NoError(t, err, "GetMarkerByDenom(%q)", ibcDenom)
 	assert.Equal(t, ibcDenom, marker.GetDenom(), "marker denom")
 }
+
+func TestOnRecvPacket_InvalidUnwoundDenom(t *testing.T) {
+	// A denom that's coming back to this chain (prefixed with the packet's source port/client), but with an
+	// unparsable remainder, ends up as "ibc/a b", which has the "ibc/" prefix, but isn't a valid denom.
+	// That should result in an error ack (not a panic).
+	app := newMockApp()
+	mw, ctx := newTestModule(t, app)
+
+	srcClient := "07-tendermint-0"
+	data := sampleData()
+	data.Memo = ""
+	data.Denom = "transfer/" + srcClient + "/ibc/a b"
+	payload := makePayload(t, data, transfertypes.EncodingJSON)
+
+	var result channeltypesv2.RecvPacketResult
+	testFunc := func() {
+		result = mw.OnRecvPacket(ctx, srcClient, "dst-client", 1, payload, nil)
+	}
+	require.NotPanics(t, testFunc, "OnRecvPacket")
+	assert.False(t, app.onRecvPacketCalled, "app.OnRecvPacket called")
+	requireErrorAck(t, ctx, result, types.ErrMarkerError, 12, "invalid denom: ibc/a b")
+}

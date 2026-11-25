@@ -390,7 +390,11 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 		return nil
 	}
 
-	if marker := im.markerHooks.MarkerKeeper.GetMarkerByDenomOrNil(ctx, ibcDenom); marker != nil {
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
+	if err != nil {
+		return err
+	}
+	if marker := im.markerHooks.MarkerKeeper.GetMarkerOrNil(ctx, markerAddr); marker != nil {
 		return nil
 	}
 
@@ -399,7 +403,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 		return fmt.Errorf("invalid amount %q", data.Amount)
 	}
 	newMarker := markertypes.NewMarkerAccount(
-		authtypes.NewBaseAccountWithAddress(markertypes.MustGetMarkerAddress(ibcDenom)),
+		authtypes.NewBaseAccountWithAddress(markerAddr),
 		sdk.NewCoin(ibcDenom, amount),
 		nil,
 		nil,

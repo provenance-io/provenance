@@ -62,8 +62,12 @@ func (h MarkerHooks) createNewIbcMarker(ctx sdktypes.Context, data transfertypes
 	if !ok {
 		return fmt.Errorf("invalid amount %q", data.Amount)
 	}
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
+	if err != nil {
+		return err
+	}
 	marker := markertypes.NewMarkerAccount(
-		authtypes.NewBaseAccountWithAddress(markertypes.MustGetMarkerAddress(ibcDenom)),
+		authtypes.NewBaseAccountWithAddress(markerAddr),
 		sdktypes.NewCoin(ibcDenom, amount),
 		nil,
 		nil,

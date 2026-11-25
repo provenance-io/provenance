@@ -90,6 +90,9 @@ func (suite *MarkerHooksTestSuite) TestAddMarker() {
 	ibcBeforeIBCDenom, err := ibchooks.ExtractDenomFromPacketOnRecv(suite.makeMockPacket("ibcdenombeforemiddleware", "", "", 0))
 	suite.Require().NoError(err, "ExtractDenomFromPacketOnRecv ibcBeforeIBCDenom")
 
+	// A denom that's coming back to this chain (prefixed with the packet's source port/channel), but with an
+	// unparsable remainder, ends up as "ibc/a b", which has the "ibc/" prefix, but isn't a valid denom.
+	badUnwoundDenom := fmt.Sprintf("%s/%s/ibc/a b", suite.path.EndpointB.ChannelConfig.PortID, suite.path.EndpointB.ChannelID)
 	suite.chainA.GetProvenanceApp().BankKeeper.MintCoins(suite.chainA.GetContext(), markertypes.CoinPoolName, sdk.NewCoins(sdk.NewInt64Coin(ibcBeforeIBCDenom, 100)))
 	address1 := sdk.AccAddress("address1")
 	address2 := sdk.AccAddress("address2")
@@ -148,6 +151,12 @@ func (suite *MarkerHooksTestSuite) TestAddMarker() {
 			expErr:      "",
 			expIbcDenom: ibcBeforeIBCDenom,
 			expSupply:   sdk.NewInt64Coin(ibcBeforeIBCDenom, 101),
+		},
+		{
+			name:   "unwound denom is invalid",
+			denom:  badUnwoundDenom,
+			memo:   "",
+			expErr: "invalid denom: ibc/a b",
 		},
 	}
 
