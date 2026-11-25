@@ -252,7 +252,8 @@ func (k Keeper) GetHoldCoins(ctx sdk.Context, addr sdk.AccAddress) (sdk.Coins, e
 
 	rv := make(sdk.Coins, len(denoms))
 	for i, denom := range denoms {
-		rv[i] = sdk.NewCoin(denom, amounts[denom])
+		// Not using NewCoin here because I don't want its checks to run here.
+		rv[i] = sdk.Coin{Denom: denom, Amount: amounts[denom]}
 	}
 	rv = rv.Sort()
 
