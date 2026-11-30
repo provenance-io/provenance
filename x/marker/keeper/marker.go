@@ -194,10 +194,13 @@ func (k Keeper) WithdrawCoins(
 		return err
 	}
 
-	// check to see if marker is active (the coins created by a marker can only be withdrawn when it is active)
-	// any other coins that may be present (collateralized assets?) can be transferred
+	// Check to see if marker is active. The coins created by a marker can only be withdrawn when it is active.
+	// Any other coins that may be present (collateralized assets?) can be withdrawn with any status.
 	if m.GetStatus() != types.StatusActive {
-		return fmt.Errorf("cannot withdraw marker created coins from a marker that is not in Active status")
+		markerAmt := coins.AmountOf(denom)
+		if !markerAmt.IsZero() {
+			return fmt.Errorf("cannot withdraw marker created coins from a marker that is not in Active status")
+		}
 	}
 
 	if recipient.Empty() {
@@ -207,7 +210,17 @@ func (k Keeper) WithdrawCoins(
 	if k.bankKeeper.BlockedAddr(recipient) {
 		return fmt.Errorf("%s is not allowed to receive funds", recipient)
 	}
-
+	// The send below skips the send restrictions, so coins of other markers held in this marker's account
+	// are checked here against their own marker's rules, with the caller as the transfer agent.
+	toMarker, _ := k.GetMarker(ctx, recipient)
+	for _, coin := range coins {
+		if coin.Denom == m.GetDenom() {
+			continue
+		}
+		if err = k.validateSendDenom(ctx, m.GetAddress(), recipient, []sdk.AccAddress{caller}, coin.Denom, toMarker); err != nil {
+			return fmt.Errorf("cannot withdraw %s from %s marker: %w", coin.Denom, m.GetDenom(), err)
+		}
+	}
 	if err := k.bankKeeper.SendCoins(types.WithBypass(ctx), m.GetAddress(), recipient, coins); err != nil {
 		return err
 	}
@@ -739,7 +752,7 @@ func (k Keeper) canForceTransferFrom(ctx sdk.Context, from sdk.AccAddress) bool 
 	// sequence. This also prevents other force transfers that wouldn't cause problems, though.
 	// For example, some funds got erroneously sent to a new account that no one has a key for.
 	// If the forced transfer is absolutely required, use a governance proposal with a MsgSend.
-	if acc.GetSequence() != 0 {
+	if acc.GetSequence() != 0 || acc.GetPubKey() != nil {
 		return true
 	}
 
