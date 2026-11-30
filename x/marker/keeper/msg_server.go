@@ -944,8 +944,9 @@ func (k msgServer) RevokeGrantAllowance(goCtx context.Context, msg *types.MsgRev
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
-	if m.GetStatus() != types.StatusActive {
-		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active", msg.Denom)
+	// Cancelled markers are allowed so that allowances can be revoked before deleting the marker.
+	if m.GetStatus() != types.StatusActive && m.GetStatus() != types.StatusCancelled {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active or cancelled", msg.Denom)
 	}
 	markerAddr := m.GetAddress()
 

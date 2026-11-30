@@ -8,6 +8,7 @@ import (
 	vaulttypes "github.com/provlabs/vault/types"
 
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
 	"cosmossdk.io/x/feegrant"
 	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 
@@ -673,22 +674,38 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 func (k Keeper) removeFeeGrantsFromMarker(ctx sdk.Context, markerAddr sdk.AccAddress) error {
 	granter := markerAddr.String()
 
-	resp, err := k.feegrantKeeper.AllowancesByGranter(ctx, &feegrant.QueryAllowancesByGranterRequest{
-		Granter:    granter,
-		Pagination: &query.PageRequest{Limit: math.MaxUint64},
-	})
-	if err != nil {
-		return fmt.Errorf("could not look up fee allowances: %w", err)
+	// The feegrant store is keyed by grantee first, so looking up allowances by granter scans every allowance.
+	// We use an infinite gas meter for just the lookup so that cost doesn't depend on how many allowances exist
+	// on chain. Gas is still charged for each revocation below. If a marker has too many allowances to revoke in
+	// one Tx, they can be revoked using RevokeGrantAllowance before deleting the marker.
+	// Don't use a limit of math.MaxUint64 here. The pagination adds 1 to it (overflowing to 0) which can cause
+	// it to stop early. So we use math.MaxUint64-1 to get them all at once, but still follow the next key, just in case.
+	lookupCtx := ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	var grants []*feegrant.Grant
+	var nextKey []byte
+	for {
+		resp, err := k.feegrantKeeper.AllowancesByGranter(lookupCtx, &feegrant.QueryAllowancesByGranterRequest{
+			Granter:    granter,
+			Pagination: &query.PageRequest{Key: nextKey, Limit: math.MaxUint64 - 1},
+		})
+		if err != nil {
+			return fmt.Errorf("could not look up fee allowances: %w", err)
+		}
+		grants = append(grants, resp.Allowances...)
+		if resp.Pagination == nil || len(resp.Pagination.NextKey) == 0 {
+			break
+		}
+		nextKey = resp.Pagination.NextKey
 	}
 
-	if len(resp.Allowances) == 0 {
+	if len(grants) == 0 {
 		return nil
 	}
 
 	server := feegrantkeeper.NewMsgServerImpl(k.feegrantKeeper)
-	for _, grant := range resp.Allowances {
+	for _, grant := range grants {
 		msg := &feegrant.MsgRevokeAllowance{Granter: granter, Grantee: grant.Grantee}
-		if _, err = server.RevokeAllowance(ctx, msg); err != nil {
+		if _, err := server.RevokeAllowance(ctx, msg); err != nil {
 			return fmt.Errorf("could not revoke fee allowance to %s: %w", grant.Grantee, err)
 		}
 	}

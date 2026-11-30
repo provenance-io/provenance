@@ -3600,6 +3600,82 @@ func TestDeleteMarkerRemovesFeeGrants(t *testing.T) {
 	}
 }
 
+func TestDeleteMarkerFeeGrantLookupGas(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("gascoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	allowance := func() *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	}
+	for i := 0; i < 3; i++ {
+		grantee := testUserAddress(fmt.Sprintf("grantee%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance()), "GrantAllowance %d", i)
+	}
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	deleteGas := func(ctx sdk.Context) storetypes.Gas {
+		ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		_, err := server.Delete(ctx, &types.MsgDeleteRequest{Denom: mac.Denom, Administrator: user.String()})
+		require.NoError(t, err, "Delete")
+		_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, testUserAddress("grantee0"))
+		require.Error(t, err, "GetAllowance(marker, grantee0) after Delete")
+		return ctx.GasMeter().GasConsumed()
+	}
+
+	fewCtx, _ := ctx.CacheContext()
+	fewGas := deleteGas(fewCtx)
+
+	// Lots of allowances from other granters shouldn't change how much gas the delete uses.
+	manyCtx, _ := ctx.CacheContext()
+	for i := 0; i < 500; i++ {
+		granter := testUserAddress(fmt.Sprintf("othergranter%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(manyCtx, granter, user, allowance()), "GrantAllowance other %d", i)
+	}
+	manyGas := deleteGas(manyCtx)
+
+	assert.Equal(t, int(fewGas), int(manyGas), "gas used by Delete with few vs many other allowances")
+}
+
+func TestRevokeGrantAllowanceCancelledMarker(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("revokecoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	grantee := testUserAddress("grantee")
+	allowance := &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance), "GrantAllowance")
+
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	_, err = server.RevokeGrantAllowance(ctx, &types.MsgRevokeGrantAllowanceRequest{
+		Denom:         mac.Denom,
+		Administrator: user.String(),
+		Grantee:       grantee.String(),
+	})
+	require.NoError(t, err, "RevokeGrantAllowance on cancelled marker")
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+	require.Error(t, err, "GetAllowance after RevokeGrantAllowance")
+}
+
 func TestAddMarkerAccountDeletesDenomMetadata(t *testing.T) {
 	app := simapp.Setup(t)
 	ctx := app.BaseApp.NewContext(false)
