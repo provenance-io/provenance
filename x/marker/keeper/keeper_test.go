@@ -1966,6 +1966,58 @@ func TestGrantAllowanceToSelf(t *testing.T) {
 	require.Error(t, err, "GetAllowance marker->marker after failed GrantAllowance")
 }
 
+func TestGrantAllowanceMarkerStatus(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	admin := testUserAddress("admin")
+	grantee := testUserAddress("grantee")
+
+	tests := []struct {
+		name   string
+		status types.MarkerStatus
+		expErr string
+	}{
+		{name: "proposed", status: types.StatusProposed},
+		{name: "finalized", status: types.StatusFinalized},
+		{name: "active", status: types.StatusActive},
+		{
+			name:   "cancelled",
+			status: types.StatusCancelled,
+			expErr: "cannot grant a fee allowance from cancelled marker statuscancelled: invalid request",
+		},
+		{
+			name:   "destroyed",
+			status: types.StatusDestroyed,
+			expErr: "cannot grant a fee allowance from destroyed marker statusdestroyed: invalid request",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			denom := "status" + tc.name
+			marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+			require.NoError(t, marker.SetStatus(tc.status), "SetStatus(%s)", tc.status)
+			setNewAccount(app, ctx, marker)
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+			msg, err := types.NewMsgGrantAllowance(denom, admin, grantee,
+				&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+			require.NoError(t, err, "NewMsgGrantAllowance")
+			_, err = server.GrantAllowance(ctx, msg)
+			_, getErr := app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), grantee)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, tc.expErr, "GrantAllowance")
+				require.Error(t, getErr, "GetAllowance after failed GrantAllowance")
+			} else {
+				require.NoError(t, err, "GrantAllowance")
+				require.NoError(t, getErr, "GetAllowance after GrantAllowance")
+			}
+		})
+	}
+}
+
 // testUserAddress gives a quick way to make a valid test address (no keys though)
 func testUserAddress(name string) sdk.AccAddress {
 	addr := types.MustGetMarkerAddress(name)

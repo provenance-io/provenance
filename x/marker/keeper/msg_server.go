@@ -39,6 +39,11 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
+	// Cancelled and destroyed markers are on their way out. A grant from a destroyed marker would be left behind
+	// when the marker is removed, since the marker's grants were already revoked during deletion.
+	if m.GetStatus() == types.StatusCancelled || m.GetStatus() == types.StatusDestroyed {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from %s marker %s", m.GetStatus(), msg.Denom)
+	}
 	admin, err := sdk.AccAddressFromBech32(msg.Administrator)
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
