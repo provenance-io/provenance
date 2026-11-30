@@ -3698,34 +3698,74 @@ func TestDeleteMarkerFeeGrantLookupGas(t *testing.T) {
 	assert.Equal(t, int(fewGas), int(manyGas), "gas used by Delete with few vs many other allowances")
 }
 
-func TestRevokeGrantAllowanceCancelledMarker(t *testing.T) {
+func TestRevokeGrantAllowanceAccess(t *testing.T) {
 	app := simapp.Setup(t)
 	ctx := app.BaseApp.NewContext(false)
 	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
 
-	user := testUserAddress("test")
-	mac := types.NewEmptyMarkerAccount("revokecoin", user.String(), []types.AccessGrant{
-		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
-	})
-	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
-	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
-	markerAddr := mac.GetAddress()
-
+	adminUser := testUserAddress("adminuser")
+	deleteUser := testUserAddress("deleteuser")
+	mintUser := testUserAddress("mintuser")
 	grantee := testUserAddress("grantee")
-	allowance := &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
-	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance), "GrantAllowance")
 
-	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
-	require.NoError(t, err, "Cancel")
+	tests := []struct {
+		name   string
+		status types.MarkerStatus
+		caller sdk.AccAddress
+		expErr string
+	}{
+		{name: "active: admin", status: types.StatusActive, caller: adminUser},
+		{
+			name:   "active: delete",
+			status: types.StatusActive,
+			caller: deleteUser,
+			expErr: deleteUser.String() + " does not have ACCESS_ADMIN on revokeactivedelete marker (%s): unauthorized",
+		},
+		{
+			name:   "active: mint",
+			status: types.StatusActive,
+			caller: mintUser,
+			expErr: mintUser.String() + " does not have ACCESS_ADMIN on revokeactivemint marker (%s): unauthorized",
+		},
+		{name: "cancelled: admin", status: types.StatusCancelled, caller: adminUser},
+		{name: "cancelled: delete", status: types.StatusCancelled, caller: deleteUser},
+		{
+			name:   "cancelled: mint",
+			status: types.StatusCancelled,
+			caller: mintUser,
+			expErr: mintUser.String() + " does not have ACCESS_ADMIN or ACCESS_DELETE on revokecancelledmint marker (%s): unauthorized",
+		},
+	}
 
-	_, err = server.RevokeGrantAllowance(ctx, &types.MsgRevokeGrantAllowanceRequest{
-		Denom:         mac.Denom,
-		Administrator: user.String(),
-		Grantee:       grantee.String(),
-	})
-	require.NoError(t, err, "RevokeGrantAllowance on cancelled marker")
-	_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
-	require.Error(t, err, "GetAllowance after RevokeGrantAllowance")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			denom := "revoke" + strings.ReplaceAll(tc.name, ": ", "")
+			marker := types.NewEmptyMarkerAccount(denom, adminUser.String(), nil)
+			require.NoError(t, marker.SetStatus(tc.status), "SetStatus(%s)", tc.status)
+			setNewAccount(app, ctx, marker)
+			markerAddr := marker.GetAddress()
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, markerAddr, adminUser, []types.Access{types.Access_Admin}), "SetAccess admin")
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, markerAddr, deleteUser, []types.Access{types.Access_Delete}), "SetAccess delete")
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, markerAddr, mintUser, []types.Access{types.Access_Mint}), "SetAccess mint")
+
+			allowance := &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+			require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance), "GrantAllowance")
+
+			_, err := server.RevokeGrantAllowance(ctx, &types.MsgRevokeGrantAllowanceRequest{
+				Denom:         denom,
+				Administrator: tc.caller.String(),
+				Grantee:       grantee.String(),
+			})
+			_, getErr := app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, fmt.Sprintf(tc.expErr, markerAddr), "RevokeGrantAllowance")
+				require.NoError(t, getErr, "GetAllowance after failed RevokeGrantAllowance")
+			} else {
+				require.NoError(t, err, "RevokeGrantAllowance")
+				require.Error(t, getErr, "GetAllowance after RevokeGrantAllowance")
+			}
+		})
+	}
 }
 
 func TestAddMarkerAccountDeletesDenomMetadata(t *testing.T) {
