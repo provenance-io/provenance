@@ -54,6 +54,10 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from vault principal marker account %s (%s)",
 			m.GetAddress().String(), msg.Denom)
 	}
+	if grantee.Equals(m.GetAddress()) {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from marker account %s (%s) to itself",
+			m.GetAddress().String(), msg.Denom)
+	}
 	allowance, err := msg.GetFeeAllowanceI()
 	if err != nil {
 		return nil, err

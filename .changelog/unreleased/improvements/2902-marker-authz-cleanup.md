@@ -1,1 +1,1 @@
-* During the next upgrade, delete any feegrants where the granter account doesn't exist [PR 2902](https://github.com/provenance-io/provenance/pull/2902).
+* During the next upgrade, delete any feegrants where the granter account doesn't exist, and all self-grants [PR 2902](https://github.com/provenance-io/provenance/pull/2902).

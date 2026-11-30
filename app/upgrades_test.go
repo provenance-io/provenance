@@ -1087,8 +1087,19 @@ func (s *UpgradeTestSuite) TestRemoveOrphanedFeeGrants() {
 	markerAddr := marker.GetAddress()
 	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, grantees[0], newAllowance(nil)), "GrantAllowance marker->0")
 	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, grantees[2], newAllowance(&expiration)), "GrantAllowance marker->2")
+	// The marker's GrantAllowance endpoint used to allow a marker to grant an allowance to itself.
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, markerAddr, newAllowance(nil)), "GrantAllowance marker->marker")
 	s.app.MarkerKeeper.RemoveMarker(s.ctx, marker)
 	s.Require().False(s.app.AccountKeeper.HasAccount(s.ctx, markerAddr), "HasAccount(marker) after RemoveMarker")
+
+	// A marker that still exists, but has a self-grant (with an expiration).
+	liveMarker := markertypes.NewEmptyMarkerAccount("livecoin", existingGranter.String(), []markertypes.AccessGrant{
+		*markertypes.NewAccessGrant(existingGranter, []markertypes.Access{markertypes.Access_Admin}),
+	})
+	s.Require().NoError(liveMarker.SetSupply(sdk.NewInt64Coin(liveMarker.Denom, 1)), "SetSupply live")
+	s.Require().NoError(s.app.MarkerKeeper.AddMarkerAccount(s.ctx, liveMarker), "AddMarkerAccount live")
+	liveMarkerAddr := liveMarker.GetAddress()
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, liveMarkerAddr, liveMarkerAddr, newAllowance(&expiration)), "GrantAllowance live->live")
 
 	// A granter that never had an account.
 	noAcctGranter := sdk.AccAddress("no_account_granter__")
@@ -1114,12 +1125,15 @@ func (s *UpgradeTestSuite) TestRemoveOrphanedFeeGrants() {
 	remove := []grantKey{
 		{granter: markerAddr.String(), grantee: grantees[0].String()},
 		{granter: markerAddr.String(), grantee: grantees[2].String()},
+		{granter: markerAddr.String(), grantee: markerAddr.String()},
+		{granter: liveMarkerAddr.String(), grantee: liveMarkerAddr.String()},
 		{granter: noAcctGranter.String(), grantee: grantees[1].String()},
 	}
 	s.Require().ElementsMatch(append(slices.Clone(keep), remove...), getAllGrants(), "fee grants before removeOrphanedFeeGrants")
 
 	expInLog := []string{
 		"INF Removing orphaned fee grants. module=baseapp",
+		"INF Found 2 self fee grants. Deleting them now. module=baseapp",
 		"INF Found 3 orphaned fee grants. Removing them now. module=baseapp",
 		"INF Done removing orphaned fee grants. module=baseapp",
 	}
@@ -1140,6 +1154,7 @@ func (s *UpgradeTestSuite) TestRemoveOrphanedFeeGrants() {
 	// Running it again should find nothing.
 	expInLog = []string{
 		"INF Removing orphaned fee grants. module=baseapp",
+		"INF No self fee grants found. module=baseapp",
 		"INF No orphaned fee grants found. module=baseapp",
 		"INF Done removing orphaned fee grants. module=baseapp",
 	}

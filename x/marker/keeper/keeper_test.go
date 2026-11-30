@@ -1939,6 +1939,33 @@ func TestGrantAllowanceVaultPrincipalMarker(t *testing.T) {
 	require.EqualError(t, err, expErr, "GrantAllowance from a vault principal marker")
 }
 
+func TestGrantAllowanceToSelf(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	denom := "selfgrantcoin"
+	admin := testUserAddress("admin")
+
+	marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+	setNewAccount(app, ctx, marker)
+	require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+	allowance, err := types.NewMsgGrantAllowance(
+		denom,
+		admin,
+		marker.GetAddress(),
+		&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+	require.NoError(t, err, "NewMsgGrantAllowance")
+	_, err = server.GrantAllowance(ctx, allowance)
+	expErr := "cannot grant a fee allowance from marker account " +
+		marker.GetAddress().String() + " (" + denom + ") to itself: invalid request"
+	require.EqualError(t, err, expErr, "GrantAllowance from a marker to itself")
+
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), marker.GetAddress())
+	require.Error(t, err, "GetAllowance marker->marker after failed GrantAllowance")
+}
+
 // testUserAddress gives a quick way to make a valid test address (no keys though)
 func testUserAddress(name string) sdk.AccAddress {
 	addr := types.MustGetMarkerAddress(name)
