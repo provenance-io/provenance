@@ -965,16 +965,8 @@ func (k msgServer) RevokeGrantAllowance(goCtx context.Context, msg *types.MsgRev
 		return nil, sdkerrors.ErrInvalidRequest.Wrapf("invalid grantee: %v", err)
 	}
 
-	// Normally, admin access is required. But if the marker is cancelled, delete access is also enough,
-	// so that whoever can delete the marker can also clean up its allowances before doing so.
-	isCancelled := m.GetStatus() == types.StatusCancelled
-	if !k.HasAccess(ctx, markerAddr, admin, types.Access_Admin) &&
-		!(isCancelled && k.HasAccess(ctx, markerAddr, admin, types.Access_Delete)) {
-		if isCancelled {
-			return nil, sdkerrors.ErrUnauthorized.Wrapf("%s does not have %s or %s on %s marker (%s)",
-				admin, types.Access_Admin, types.Access_Delete, m.GetDenom(), markerAddr)
-		}
-		return nil, sdkerrors.ErrUnauthorized.Wrap(k.ValidateHasAccess(ctx, markerAddr, admin, types.Access_Admin).Error())
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), admin, types.Access_Admin); err != nil {
+		return nil, sdkerrors.ErrUnauthorized.Wrap(err.Error())
 	}
 	// verify the grant exists
 	_, err = k.feegrantKeeper.GetAllowance(ctx, markerAddr, grantee)
