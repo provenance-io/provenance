@@ -147,7 +147,8 @@ message MsgAddScopeDataAccessRequest {
   // scope MetadataAddress for updating data access
   bytes scope_id = 1 [(gogoproto.nullable) = false, (gogoproto.customtype) = "MetadataAddress"];
 
-  // AccAddress addresses to be added to scope
+  // AccAddress addresses to be added to scope. Limited to 100 addresses max.
+  // Scopes are limited to 100 data access addresses.
   repeated string data_access = 2;
   // signers is the list of address of those signing this request.
   repeated string signers = 3;
@@ -165,7 +166,7 @@ message MsgDeleteScopeDataAccessRequest {
   // scope MetadataAddress for removing data access
   bytes scope_id = 1 [(gogoproto.nullable) = false, (gogoproto.customtype) = "MetadataAddress"];
 
-  // AccAddress address to be removed from scope
+  // AccAddress address to be removed from scope. Limited to 100 addresses max.
   repeated string data_access = 2;
   // signers is the list of address of those signing this request.
   repeated string signers = 3;
@@ -183,7 +184,8 @@ message MsgAddScopeOwnerRequest {
   // scope MetadataAddress for updating data access
   bytes scope_id = 1 [(gogoproto.nullable) = false, (gogoproto.customtype) = "MetadataAddress"];
 
-  // owner parties to add to the scope
+  // Owner parties to add to the scope.
+  // Scopes are limited to 25 owners max.
   repeated Party owners = 2 [(gogoproto.nullable) = false];
   // signers is the list of address of those signing this request.
   repeated string signers = 3;

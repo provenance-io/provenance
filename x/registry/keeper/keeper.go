@@ -162,8 +162,12 @@ func (k Keeper) GrantRole(ctx context.Context, key *types.RegistryKey, role type
 
 	// Determine if any of the new grants are already authorized, and if so error out.
 	authorized := registryEntry.Roles[roleI].Addresses
+	authorizedMap := make(map[string]struct{})
+	for _, a := range authorized {
+		authorizedMap[a] = struct{}{}
+	}
 	for _, a := range addrs {
-		if slices.Contains(authorized, a) {
+		if _, found := authorizedMap[a]; found {
 			return types.NewErrCodeAddressAlreadyHasRole(a, role.String())
 		}
 	}
@@ -199,17 +203,23 @@ func (k Keeper) RevokeRole(ctx context.Context, key *types.RegistryKey, role typ
 	}
 
 	// Make sure all addrs to remove are already granted the role.
+	authorizedMap := make(map[string]struct{})
 	authorized := registryEntry.Roles[roleI].Addresses
+	for _, a := range authorized {
+		authorizedMap[a] = struct{}{}
+	}
+	addrsMap := make(map[string]struct{})
 	for _, a := range addrs {
-		if !slices.Contains(authorized, a) {
+		if _, found := authorizedMap[a]; !found {
 			return types.NewErrCodeAddressDoesNotHaveRole(a, role.String())
 		}
+		addrsMap[a] = struct{}{}
 	}
 
 	// Create a new list of addresss that doesn't have the addrs in it.
 	registryEntry.Roles[roleI].Addresses = nil
 	for _, addr := range authorized {
-		if !slices.Contains(addrs, addr) {
+		if _, found := addrsMap[addr]; !found {
 			registryEntry.Roles[roleI].Addresses = append(registryEntry.Roles[roleI].Addresses, addr)
 		}
 	}
