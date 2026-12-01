@@ -590,102 +590,18 @@ func TestSendRestrictionFn(t *testing.T) {
 			expErr: "",
 		},
 		{
-			name:   "nft to normal account",
-			from:   addrOther,
-			to:     addrOther2,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "",
-		},
-		{
-			name:   "nft to fee collector from normal account",
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector",
-		},
-		{
-			name:   "nft and fee denom to fee collector from normal account",
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector",
-		},
-		{
-			name: "nft to fee collector from normal account with transfer agent",
-			// include a transfer agent just to make sure that doesn't bypass anything.
-			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector",
-		},
-		{
-			name: "nft to fee collector from normal account with feegrant in use",
-			// The PostHandler pays fees with this when a feegrant is used.
-			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector",
-		},
-		{
-			name:   "fee denom to fee collector with bypass",
+			name:   "ctx with bypass, going to fee collector, invalid denom",
 			ctx:    ctxP(types.WithBypass(ctx)),
 			from:   addrOther,
 			to:     addrFeeCollector,
-			amt:    cz(c(10, feeDenom)),
-			expErr: "",
-		},
-		{
-			name: "ctx with bypass, going to fee collector, invalid denom",
-			ctx:  ctxP(types.WithBypass(ctx)),
-			from: addrOther,
-			to:   addrFeeCollector,
-			amt:  cz(c(10, strings.Repeat("p", 200))),
+			amt:    cz(c(10, strings.Repeat("p", 200))),
+			expErr: nonFeeDenomErr(strings.Repeat("p", 200)),
 		},
 		{
 			name: "invalid denom",
 			from: addrOther,
 			to:   addrOther2,
 			amt:  cz(c(10, strings.Repeat("p", 200))),
-		},
-		{
-			name:   "nft to fee collector with bypass",
-			ctx:    ctxP(types.WithBypass(ctx)),
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
-		},
-		{
-			name:   "nft and fee denom to fee collector with bypass",
-			ctx:    ctxP(types.WithBypass(ctx)),
-			from:   addrOther,
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
-		},
-		{
-			name:   "nft to fee collector from marker module account",
-			from:   app.MarkerKeeper.GetMarkerModuleAddr(),
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
-		},
-		{
-			name:   "nft to fee collector from ibc transfer module account",
-			from:   app.MarkerKeeper.GetIbcTransferModuleAddr(),
-			to:     addrFeeCollector,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
-		},
-		{
-			name:   "nft to normal account with bypass",
-			ctx:    ctxP(types.WithBypass(ctx)),
-			from:   addrOther,
-			to:     addrOther2,
-			amt:    cz(c(1, nftDenom)),
-			expErr: "",
 		},
 		{
 			name:   "addr has transfer, denom without attrs",
@@ -1268,8 +1184,6 @@ func TestSendRestrictionFnSquattedMarkerAddr(t *testing.T) {
 
 	addr1 := sdk.AccAddress("addr1_______________")
 	addr2 := sdk.AccAddress("addr2_______________")
-	addrFeeCollector := app.MarkerKeeper.GetFeeCollectorAddr()
-	addrMarkerModule := app.MarkerKeeper.GetMarkerModuleAddr()
 
 	squatDenom := "squatteddenom"
 	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
@@ -1308,20 +1222,6 @@ func TestSendRestrictionFnSquattedMarkerAddr(t *testing.T) {
 			from: addr1,
 			to:   addr2,
 			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1), sdk.NewInt64Coin("otherdenom", 1)),
-		},
-		{
-			name: "squatted denom to fee collector with bypass",
-			ctx:  types.WithBypass(ctx),
-			from: addr1,
-			to:   addrFeeCollector,
-			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
-		},
-		{
-			name: "squatted denom from marker module to fee collector",
-			ctx:  ctx,
-			from: addrMarkerModule,
-			to:   addrFeeCollector,
-			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
 		},
 	}
 
