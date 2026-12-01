@@ -88,6 +88,27 @@ var (
 	_ sdk.Msg = (*MsgP8EMemorializeContractRequest)(nil)
 )
 
+// validateSigners returns an error if there aren't any signers or if any signer is provided more than once.
+func validateSigners(signers []string) error {
+	if len(signers) < 1 {
+		return fmt.Errorf("at least one signer is required")
+	}
+	return ValidateSignersAreUnique(signers)
+}
+
+// ValidateSignersAreUnique returns an error if any signer is provided more than once.
+// A single signer can fulfill multiple roles, so there's never a need to provide the same signer twice.
+func ValidateSignersAreUnique(signers []string) error {
+	seen := make(map[string]int, len(signers))
+	for i, signer := range signers {
+		if j, found := seen[signer]; found {
+			return fmt.Errorf("duplicate signer %q at indexes %d and %d", signer, j, i)
+		}
+		seen[signer] = i
+	}
+	return nil
+}
+
 // ------------------  MsgWriteScopeRequest  ------------------
 
 // NewMsgWriteScopeRequest creates a new msg instance
@@ -106,8 +127,8 @@ func (msg MsgWriteScopeRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteScopeRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -171,8 +192,8 @@ func (msg MsgDeleteScopeRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgDeleteScopeRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if !msg.ScopeId.IsScopeAddress() {
 		return fmt.Errorf("invalid scope address")
@@ -204,14 +225,17 @@ func (msg MsgAddScopeDataAccessRequest) ValidateBasic() error {
 	if len(msg.DataAccess) < 1 {
 		return fmt.Errorf("at least one data access address is required")
 	}
+	if err := ValidateDataAccessCount("data access addresses to add", msg.DataAccess); err != nil {
+		return err
+	}
 	for _, da := range msg.DataAccess {
 		_, err := sdk.AccAddressFromBech32(da)
 		if err != nil {
 			return fmt.Errorf("data access address is invalid: %s", da)
 		}
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -240,14 +264,17 @@ func (msg MsgDeleteScopeDataAccessRequest) ValidateBasic() error {
 	if len(msg.DataAccess) < 1 {
 		return fmt.Errorf("at least one data access address is required")
 	}
+	if err := ValidateDataAccessCount("data access addresses to delete", msg.DataAccess); err != nil {
+		return err
+	}
 	for _, da := range msg.DataAccess {
 		_, err := sdk.AccAddressFromBech32(da)
 		if err != nil {
 			return fmt.Errorf("data access address is invalid: %s", da)
 		}
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -273,11 +300,14 @@ func (msg MsgAddScopeOwnerRequest) ValidateBasic() error {
 	if !msg.ScopeId.IsScopeAddress() {
 		return fmt.Errorf("address is not a scope id: %v", msg.ScopeId.String())
 	}
+	if len(msg.Owners) > maxParties {
+		return fmt.Errorf("invalid owners: too many new owners (max %d, but found %d)", maxParties, len(msg.Owners))
+	}
 	if err := ValidatePartiesBasic(msg.Owners); err != nil {
 		return fmt.Errorf("invalid owners: %w", err)
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -306,14 +336,17 @@ func (msg MsgDeleteScopeOwnerRequest) ValidateBasic() error {
 	if len(msg.Owners) < 1 {
 		return fmt.Errorf("at least one owner address is required")
 	}
+	if len(msg.Owners) > maxParties {
+		return fmt.Errorf("invalid owners: too many owners to delete (max %d, found %d)", maxParties, len(msg.Owners))
+	}
 	for _, owner := range msg.Owners {
 		_, err := sdk.AccAddressFromBech32(owner)
 		if err != nil {
 			return fmt.Errorf("owner address is invalid: %s", owner)
 		}
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -350,8 +383,8 @@ func (msg MsgUpdateValueOwnersRequest) ValidateBasic() error {
 		return fmt.Errorf("invalid value owner address: %w", err)
 	}
 
-	if len(msg.Signers) == 0 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 
 	return nil
@@ -384,8 +417,8 @@ func (msg MsgMigrateValueOwnerRequest) ValidateBasic() error {
 		return fmt.Errorf("invalid proposed value owner address: %w", err)
 	}
 
-	if len(msg.Signers) == 0 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 
 	return nil
@@ -405,8 +438,8 @@ func (msg MsgWriteSessionRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteSessionRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -468,8 +501,8 @@ func (msg MsgWriteRecordRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteRecordRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -534,8 +567,8 @@ func (msg MsgDeleteRecordRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgDeleteRecordRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -554,8 +587,8 @@ func (msg MsgWriteScopeSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteScopeSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -607,8 +640,8 @@ func (msg MsgDeleteScopeSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgDeleteScopeSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -627,8 +660,8 @@ func (msg MsgWriteContractSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteContractSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -680,8 +713,8 @@ func (msg MsgDeleteContractSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgDeleteContractSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -706,8 +739,8 @@ func (msg MsgAddContractSpecToScopeSpecRequest) ValidateBasic() error {
 	if !msg.ScopeSpecificationId.IsScopeSpecificationAddress() {
 		return fmt.Errorf("address is not a scope specification id: %s", msg.ScopeSpecificationId.String())
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -732,8 +765,8 @@ func (msg MsgDeleteContractSpecFromScopeSpecRequest) ValidateBasic() error {
 	if !msg.ScopeSpecificationId.IsScopeSpecificationAddress() {
 		return fmt.Errorf("address is not a scope specification id: %s", msg.ScopeSpecificationId.String())
 	}
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -752,8 +785,8 @@ func (msg MsgWriteRecordSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgWriteRecordSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	if err := msg.ConvertOptionalFields(); err != nil {
 		return err
@@ -804,8 +837,8 @@ func (msg MsgDeleteRecordSpecificationRequest) GetSignerStrs() []string {
 
 // ValidateBasic performs as much validation as possible without outside info. Implements sdk.Msg interface.
 func (msg MsgDeleteRecordSpecificationRequest) ValidateBasic() error {
-	if len(msg.Signers) < 1 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 	return nil
 }
@@ -902,8 +935,8 @@ func (msg MsgSetAccountDataRequest) ValidateBasic() error {
 		return fmt.Errorf("invalid metadata address: only scope ids are supported")
 	}
 
-	if len(msg.Signers) == 0 {
-		return fmt.Errorf("at least one signer is required")
+	if err := validateSigners(msg.Signers); err != nil {
+		return err
 	}
 
 	return nil
@@ -932,6 +965,9 @@ func (msg MsgAddNetAssetValuesRequest) GetSignerStrs() []string {
 func (msg MsgAddNetAssetValuesRequest) ValidateBasic() error {
 	if len(msg.NetAssetValues) == 0 {
 		return fmt.Errorf("net asset value list cannot be empty")
+	}
+	if err := ValidateSignersAreUnique(msg.Signers); err != nil {
+		return err
 	}
 
 	scopeID, err := MetadataAddressFromBech32(msg.ScopeId)

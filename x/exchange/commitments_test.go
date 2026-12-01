@@ -297,6 +297,41 @@ func TestSumAccountAmounts(t *testing.T) {
 			},
 			exp: coins("17apple,11banana,6cherry,51prune"),
 		},
+		{
+			name:    "one entry without any amount",
+			entries: []AccountAmount{{Account: "addr1"}},
+			exp:     nil,
+		},
+		{
+			name: "some entries without any amount",
+			entries: []AccountAmount{
+				{Amount: nil},
+				{Amount: coins("3banana")},
+				{Amount: sdk.Coins{}},
+				{Amount: coins("4apple")},
+			},
+			exp: coins("4apple,3banana"),
+		},
+		{
+			name:    "many entries of the same denom",
+			entries: numberedAccountAmounts(500, func(i int) sdk.Coins { return sdk.NewCoins(sdk.NewInt64Coin("apple", int64(i+1))) }),
+			exp:     coins("125250apple"),
+		},
+		{
+			name: "many entries each with a different denom provided in reverse order",
+			entries: numberedAccountAmounts(500, func(i int) sdk.Coins {
+				return sdk.NewCoins(sdk.NewInt64Coin(fmt.Sprintf("denom%03d", 499-i), 1))
+			}),
+			exp: numberedCoins(500, func(int) int64 { return 1 }),
+		},
+		{
+			name: "many entries each with many denoms",
+			entries: numberedAccountAmounts(100, func(i int) sdk.Coins {
+				return numberedCoins(100, func(j int) int64 { return int64(i + j) })
+			}),
+			// Each denom j gets the sum of (i + j) for i in [0, 100) = 4950 + 100j.
+			exp: numberedCoins(100, func(j int) int64 { return int64(4950 + 100*j) }),
+		},
 	}
 
 	for _, tc := range tests {
@@ -307,8 +342,35 @@ func TestSumAccountAmounts(t *testing.T) {
 			}
 			require.NotPanics(t, testFunc, "SumAccountAmounts")
 			assert.Equal(t, tc.exp.String(), act.String(), "SumAccountAmounts result")
+
+			// Make sure we get the same thing as summing them using Coins.Add.
+			var viaAdd sdk.Coins
+			for _, entry := range tc.entries {
+				viaAdd = viaAdd.Add(entry.Amount...)
+			}
+			assert.Equal(t, viaAdd.String(), act.String(), "SumAccountAmounts result compared to using Coins.Add")
 		})
 	}
+}
+
+// numberedAccountAmounts returns count AccountAmount entries, each with a distinct account,
+// and an amount provided by getAmount (given the entry's index).
+func numberedAccountAmounts(count int, getAmount func(i int) sdk.Coins) []AccountAmount {
+	rv := make([]AccountAmount, count)
+	for i := range rv {
+		rv[i] = AccountAmount{Account: fmt.Sprintf("addr%03d", i), Amount: getAmount(i)}
+	}
+	return rv
+}
+
+// numberedCoins returns count coins with denoms "denom000", "denom001", etc. (sorted),
+// and an amount provided by getAmount (given the coin's index).
+func numberedCoins(count int, getAmount func(i int) int64) sdk.Coins {
+	rv := make(sdk.Coins, count)
+	for i := range rv {
+		rv[i] = sdk.NewInt64Coin(fmt.Sprintf("denom%03d", i), getAmount(i))
+	}
+	return rv
 }
 
 func TestSimplifyAccountAmounts(t *testing.T) {
@@ -417,6 +479,55 @@ func TestSimplifyAccountAmounts(t *testing.T) {
 			},
 			expected: []AccountAmount{
 				{Account: "addr1", Amount: coins("4apple,2banana,5cherry,7prune")},
+			},
+		},
+		{
+			name: "same addr with and without amounts",
+			entries: []AccountAmount{
+				{Account: "addr1", Amount: nil},
+				{Account: "addr2", Amount: coins("2apple")},
+				{Account: "addr1", Amount: coins("3banana")},
+				{Account: "addr3", Amount: nil},
+				{Account: "addr3", Amount: sdk.Coins{}},
+			},
+			expected: []AccountAmount{
+				{Account: "addr1", Amount: coins("3banana")},
+				{Account: "addr2", Amount: coins("2apple")},
+				{Account: "addr3", Amount: sdk.Coins{}},
+			},
+		},
+		{
+			name: "one addr many times each with a different denom",
+			entries: func() []AccountAmount {
+				rv := numberedAccountAmounts(500, func(i int) sdk.Coins {
+					return sdk.NewCoins(sdk.NewInt64Coin(fmt.Sprintf("denom%03d", 499-i), 2))
+				})
+				for i := range rv {
+					rv[i].Account = "addr1"
+				}
+				return rv
+			}(),
+			expected: []AccountAmount{
+				{Account: "addr1", Amount: numberedCoins(500, func(int) int64 { return 2 })},
+			},
+		},
+		{
+			name: "three addrs repeated many times: order of first appearance kept",
+			entries: func() []AccountAmount {
+				addrs := []string{"addrC", "addrA", "addrB"}
+				rv := make([]AccountAmount, 300)
+				for i := range rv {
+					rv[i] = AccountAmount{
+						Account: addrs[i%3],
+						Amount:  sdk.NewCoins(sdk.NewInt64Coin(fmt.Sprintf("denom%03d", i/3), int64(i%3+1))),
+					}
+				}
+				return rv
+			}(),
+			expected: []AccountAmount{
+				{Account: "addrC", Amount: numberedCoins(100, func(int) int64 { return 1 })},
+				{Account: "addrA", Amount: numberedCoins(100, func(int) int64 { return 2 })},
+				{Account: "addrB", Amount: numberedCoins(100, func(int) int64 { return 3 })},
 			},
 		},
 	}

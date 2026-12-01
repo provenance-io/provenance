@@ -474,8 +474,9 @@ func (k Keeper) ValidateWriteScope(
 	// Signatures from existing owners are required if:
 	//   - Anything other than the value owner is changing.
 	//   - There's a proposed value owner and the scope exists, but does not yet have a value owner.
+	// If USDMills is not zero, that counts as a change, so the existing owners must sign.
 	onlyChangeIsValueOwner := false
-	if existing != nil && len(existing.ValueOwnerAddress) > 0 && existing.ValueOwnerAddress != proposed.ValueOwnerAddress {
+	if existing != nil && len(existing.ValueOwnerAddress) > 0 && existing.ValueOwnerAddress != proposed.ValueOwnerAddress && msg.UsdMills == 0 {
 		// Make a copy of proposed scope and set its value owner to the existing one. If it then
 		// equals the existing scope, then the only change in proposed is to the value owner field.
 		proposedCopy := proposed
@@ -505,7 +506,7 @@ func (k Keeper) ValidateWriteScope(
 			//   - All roles required by the scope spec must have a party in the owners.
 			//   - If not new, all existing owners must sign.
 			//   - Value owner signer restrictions are applied.
-			if existing != nil && !existing.Equals(proposed) {
+			if existing != nil && (!existing.Equals(proposed) || msg.UsdMills != 0) {
 				if validatedParties, err = k.validateAllRequiredSigned(ctx, existing.GetAllOwnerAddresses(), msg); err != nil {
 					return nil, err
 				}

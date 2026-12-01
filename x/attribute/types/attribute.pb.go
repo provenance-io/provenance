@@ -41,9 +41,9 @@ const (
 	AttributeType_String AttributeType = 3
 	// ATTRIBUTE_TYPE_URI defines an attribute value that contains a URI
 	AttributeType_Uri AttributeType = 4
-	// ATTRIBUTE_TYPE_INT defines an attribute value that contains an integer (cast as int64)
+	// ATTRIBUTE_TYPE_INT defines an attribute value that contains an integer (limited to 250 chars).
 	AttributeType_Int AttributeType = 5
-	// ATTRIBUTE_TYPE_FLOAT defines an attribute value that contains a float
+	// ATTRIBUTE_TYPE_FLOAT defines an attribute value that contains a float (limited to 250 chars).
 	AttributeType_Float AttributeType = 6
 	// ATTRIBUTE_TYPE_PROTO defines an attribute value that contains a serialized proto value in bytes
 	AttributeType_Proto AttributeType = 7

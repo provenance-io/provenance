@@ -1195,6 +1195,9 @@ func updateReqAttrs(store storetypes.KVStore, marketID uint32, toRemove, toAdd [
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	if err := exchange.ValidateReqAttrsLen(field, updatedAttrs); err != nil {
+		return err
+	}
 
 	setReqAttrs(store, marketID, updatedAttrs, maker)
 	return nil

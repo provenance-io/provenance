@@ -2,6 +2,7 @@ package types_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -366,6 +367,24 @@ func TestMsgAddMarkerRequestValidateBasic(t *testing.T) {
 			),
 			errorMsg: "required attribute list contains duplicate entries",
 		},
+		{
+			name: "max required attributes",
+			msg: *NewMsgAddMarkerRequest("hotdog", sdkmath.NewInt(100), validAddress, validAddress,
+				MarkerType_RestrictedCoin, true, true, false, NumberedReqAttrs("attr", MaxRequiredAttributes), 0, 0),
+			errorMsg: "",
+		},
+		{
+			name: "too many required attributes",
+			msg: *NewMsgAddMarkerRequest("hotdog", sdkmath.NewInt(100), validAddress, validAddress,
+				MarkerType_RestrictedCoin, true, true, false, NumberedReqAttrs("attr", MaxRequiredAttributes+1), 0, 0),
+			errorMsg: "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many required attributes, all duplicates",
+			msg: *NewMsgAddMarkerRequest("hotdog", sdkmath.NewInt(100), validAddress, validAddress,
+				MarkerType_RestrictedCoin, true, true, false, slices.Repeat([]string{"foo"}, MaxRequiredAttributes+1), 0, 0),
+			errorMsg: "too many required attributes (max 25, but found 26)",
+		},
 	}
 
 	for _, tc := range cases {
@@ -472,6 +491,20 @@ func TestMsgAddFinalizeActivateMarkerRequestValidateBasic(t *testing.T) {
 				0,
 			),
 			errorMsg: "",
+		},
+		{
+			name: "max required attributes",
+			msg: *NewMsgAddFinalizeActivateMarkerRequest("hotdog", sdkmath.NewInt(100), validAddress, validAddress,
+				MarkerType_RestrictedCoin, true, true, false, NumberedReqAttrs("attr", MaxRequiredAttributes),
+				[]AccessGrant{*NewAccessGrant(validAddress, []Access{Access_Mint, Access_Admin})}, 0, 0),
+			errorMsg: "",
+		},
+		{
+			name: "too many required attributes",
+			msg: *NewMsgAddFinalizeActivateMarkerRequest("hotdog", sdkmath.NewInt(100), validAddress, validAddress,
+				MarkerType_RestrictedCoin, true, true, false, NumberedReqAttrs("attr", MaxRequiredAttributes+1),
+				[]AccessGrant{*NewAccessGrant(validAddress, []Access{Access_Mint, Access_Admin})}, 0, 0),
+			errorMsg: "too many required attributes (max 25, but found 26)",
 		},
 		{
 			name: "should succeed for restricted coin with required attributes",
@@ -658,6 +691,25 @@ func TestMsgUpdateRequiredAttributesRequestValidateBasic(t *testing.T) {
 		{
 			name: "should succeed",
 			msg:  *NewMsgUpdateRequiredAttributesRequest("jackthecat", sdk.AccAddress(authority), []string{"foo.provenance.io"}, []string{"foo2.provenance.io"}),
+		},
+		{
+			name: "max to remove and max to add",
+			msg:  *NewMsgUpdateRequiredAttributesRequest("jackthecat", sdk.AccAddress(authority), NumberedReqAttrs("rem", MaxRequiredAttributes), NumberedReqAttrs("add", MaxRequiredAttributes)),
+		},
+		{
+			name:          "too many to add",
+			msg:           *NewMsgUpdateRequiredAttributesRequest("jackthecat", sdk.AccAddress(authority), nil, NumberedReqAttrs("add", MaxRequiredAttributes+1)),
+			expectedError: "too many required attributes to add (max 25, but found 26)",
+		},
+		{
+			name:          "too many to remove",
+			msg:           *NewMsgUpdateRequiredAttributesRequest("jackthecat", sdk.AccAddress(authority), NumberedReqAttrs("rem", MaxRequiredAttributes+1), nil),
+			expectedError: "too many required attributes to remove (max 25, but found 26)",
+		},
+		{
+			name:          "too many to add, all duplicates",
+			msg:           *NewMsgUpdateRequiredAttributesRequest("jackthecat", sdk.AccAddress(authority), nil, slices.Repeat([]string{"foo.provenance.io"}, MaxRequiredAttributes+1)),
+			expectedError: "too many required attributes to add (max 25, but found 26)",
 		},
 	}
 

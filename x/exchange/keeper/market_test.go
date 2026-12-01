@@ -6686,6 +6686,107 @@ func (s *TestSuite) TestKeeper_UpdateReqAttrs() {
 			expBid: []string{"one.bid", "*.other", "five.bid"},
 			expCom: []string{"one.com", "*.other", "six.com"},
 		},
+
+		// max number of required attributes.
+		{
+			name: "add to reach max of each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 20))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 20))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 20))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                 "admin_addr_str",
+				MarketId:              8,
+				CreateAskToAdd:        numberedReqAttrs("ask", 25)[20:],
+				CreateBidToAdd:        numberedReqAttrs("bid", 25)[20:],
+				CreateCommitmentToAdd: numberedReqAttrs("com", 25)[20:],
+			},
+			expAsk: numberedReqAttrs("ask", 25),
+			expBid: numberedReqAttrs("bid", 25),
+			expCom: numberedReqAttrs("com", 25),
+		},
+		{
+			name: "at max: remove one and add one to each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 25))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 25))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 25))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                    "admin_addr_str",
+				MarketId:                 8,
+				CreateAskToAdd:           []string{"new.ask"},
+				CreateAskToRemove:        []string{"ask0.attr"},
+				CreateBidToAdd:           []string{"new.bid"},
+				CreateBidToRemove:        []string{"bid0.attr"},
+				CreateCommitmentToAdd:    []string{"new.com"},
+				CreateCommitmentToRemove: []string{"com0.attr"},
+			},
+			expAsk: append(numberedReqAttrs("ask", 25)[1:], "new.ask"),
+			expBid: append(numberedReqAttrs("bid", 25)[1:], "new.bid"),
+			expCom: append(numberedReqAttrs("com", 25)[1:], "new.com"),
+		},
+		{
+			name: "too many create-ask: 20 existing, 6 added",
+			setup: func() {
+				keeper.SetReqAttrsAsk(s.getStore(), 8, numberedReqAttrs("ask", 20))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:          "admin_addr_str",
+				MarketId:       8,
+				CreateAskToAdd: numberedReqAttrs("ask", 26)[20:],
+			},
+			expErr: "too many create-ask required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many create-bid: 25 existing, 1 added",
+			setup: func() {
+				keeper.SetReqAttrsBid(s.getStore(), 8, numberedReqAttrs("bid", 25))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:          "admin_addr_str",
+				MarketId:       8,
+				CreateBidToAdd: []string{"new.bid"},
+			},
+			expErr: "too many create-bid required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many create-commitment: 24 existing, remove 1, add 3",
+			setup: func() {
+				keeper.SetReqAttrsCommitment(s.getStore(), 8, numberedReqAttrs("com", 24))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                    "admin_addr_str",
+				MarketId:                 8,
+				CreateCommitmentToAdd:    []string{"new1.com", "new2.com", "new3.com"},
+				CreateCommitmentToRemove: []string{"com0.attr"},
+			},
+			expErr: "too many create-commitment required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many of each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 25))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 24))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 23))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                 "admin_addr_str",
+				MarketId:              8,
+				CreateAskToAdd:        []string{"new.ask"},
+				CreateBidToAdd:        []string{"new1.bid", "new2.bid", "new3.bid"},
+				CreateCommitmentToAdd: []string{"new1.com", "new2.com", "new3.com", "new4.com", "new5.com"},
+			},
+			expErr: s.joinErrs(
+				"too many create-ask required attributes (max 25, but found 26)",
+				"too many create-bid required attributes (max 25, but found 27)",
+				"too many create-commitment required attributes (max 25, but found 28)",
+			),
+		},
 	}
 
 	for _, tc := range tests {
@@ -6725,6 +6826,39 @@ func (s *TestSuite) TestKeeper_UpdateReqAttrs() {
 			s.Assert().Equal(tc.expCom, reqAttrCom, "create-commitment req attrs after UpdateReqAttrs")
 		})
 	}
+}
+
+func (s *TestSuite) TestKeeper_UpdateReqAttrs_TooManyLeavesStateUnchanged() {
+	s.clearExchangeState()
+	existing := numberedReqAttrs("ask", 25)
+	keeper.SetReqAttrsAsk(s.getStore(), 9, existing)
+
+	msg := &exchange.MsgMarketManageReqAttrsRequest{
+		Admin:          "admin_addr_str",
+		MarketId:       9,
+		CreateAskToAdd: []string{"new.ask"},
+	}
+	em := sdk.NewEventManager()
+	ctx := s.ctx.WithEventManager(em)
+	var err error
+	testFunc := func() {
+		err = s.k.UpdateReqAttrs(ctx, msg)
+	}
+	s.Require().NotPanics(testFunc, "UpdateReqAttrs")
+	s.Assert().EqualError(err, "too many create-ask required attributes (max 25, but found 26)", "UpdateReqAttrs error")
+	s.Assert().Empty(em.Events(), "events emitted during UpdateReqAttrs")
+
+	actual := s.k.GetReqAttrsAsk(s.ctx, 9)
+	s.Assert().Equal(existing, actual, "create-ask req attrs after failed UpdateReqAttrs")
+}
+
+// numberedReqAttrs returns count distinct, valid, normalized required attributes that start with the given prefix.
+func numberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.attr", prefix, i)
+	}
+	return rv
 }
 
 func (s *TestSuite) TestKeeper_GetMarketAccount() {

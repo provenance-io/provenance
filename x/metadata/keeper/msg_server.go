@@ -106,6 +106,9 @@ func (k msgServer) AddScopeDataAccess(
 	}
 
 	existing.AddDataAccess(msg.DataAccess)
+	if err := types.ValidateDataAccessCount("data access addresses on scope", existing.DataAccess); err != nil {
+		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
+	}
 
 	err := k.SetScope(ctx, existing)
 	if err != nil {

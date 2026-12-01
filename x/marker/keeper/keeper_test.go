@@ -958,7 +958,7 @@ func TestWithdrawCoins(t *testing.T) {
 
 			kpr := *app.MarkerKeeper
 			if tc.bankKeeper != nil {
-				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(app.BankKeeper))
+				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(markerkeeper.NewWrappedBankKeeper(&app.BankKeeper)))
 			}
 
 			em := sdk.NewEventManager()
@@ -1626,7 +1626,7 @@ func TestTransferCoin(t *testing.T) {
 			}
 			kpr := app.MarkerKeeper.WithAuthzKeeper(tc.authzKeeper)
 			if tc.bankKeeper != nil {
-				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(app.BankKeeper))
+				kpr = kpr.WithBankKeeper(tc.bankKeeper.WithParent(markerkeeper.NewWrappedBankKeeper(&app.BankKeeper)))
 			}
 
 			origFromBal := app.BankKeeper.GetAllBalances(ctx, tc.from)
@@ -2033,6 +2033,85 @@ func TestGrantAllowanceVaultPrincipalMarker(t *testing.T) {
 	expErr := "cannot grant a fee allowance from vault principal marker account " +
 		principal.GetAddress().String() + " (" + shareDenom + "): invalid request"
 	require.EqualError(t, err, expErr, "GrantAllowance from a vault principal marker")
+}
+
+func TestGrantAllowanceToSelf(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	denom := "selfgrantcoin"
+	admin := testUserAddress("admin")
+
+	marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+	setNewAccount(app, ctx, marker)
+	require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+	allowance, err := types.NewMsgGrantAllowance(
+		denom,
+		admin,
+		marker.GetAddress(),
+		&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+	require.NoError(t, err, "NewMsgGrantAllowance")
+	_, err = server.GrantAllowance(ctx, allowance)
+	expErr := "cannot grant a fee allowance from marker account " +
+		marker.GetAddress().String() + " (" + denom + ") to itself: invalid request"
+	require.EqualError(t, err, expErr, "GrantAllowance from a marker to itself")
+
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), marker.GetAddress())
+	require.Error(t, err, "GetAllowance marker->marker after failed GrantAllowance")
+}
+
+func TestGrantAllowanceMarkerStatus(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	admin := testUserAddress("admin")
+	grantee := testUserAddress("grantee")
+
+	tests := []struct {
+		name   string
+		status types.MarkerStatus
+		expErr string
+	}{
+		{name: "proposed", status: types.StatusProposed},
+		{name: "finalized", status: types.StatusFinalized},
+		{name: "active", status: types.StatusActive},
+		{
+			name:   "cancelled",
+			status: types.StatusCancelled,
+			expErr: "cannot grant a fee allowance from cancelled marker statuscancelled: invalid request",
+		},
+		{
+			name:   "destroyed",
+			status: types.StatusDestroyed,
+			expErr: "cannot grant a fee allowance from destroyed marker statusdestroyed: invalid request",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			denom := "status" + tc.name
+			marker := types.NewEmptyMarkerAccount(denom, admin.String(), nil)
+			require.NoError(t, marker.SetStatus(tc.status), "SetStatus(%s)", tc.status)
+			setNewAccount(app, ctx, marker)
+			require.NoError(t, app.MarkerKeeper.SetAccess(ctx, marker.GetAddress(), admin, []types.Access{types.Access_Admin}), "SetAccess admin")
+
+			msg, err := types.NewMsgGrantAllowance(denom, admin, grantee,
+				&feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))})
+			require.NoError(t, err, "NewMsgGrantAllowance")
+			_, err = server.GrantAllowance(ctx, msg)
+			_, getErr := app.FeeGrantKeeper.GetAllowance(ctx, marker.GetAddress(), grantee)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, tc.expErr, "GrantAllowance")
+				require.Error(t, getErr, "GetAllowance after failed GrantAllowance")
+			} else {
+				require.NoError(t, err, "GrantAllowance")
+				require.NoError(t, getErr, "GetAllowance after GrantAllowance")
+			}
+		})
+	}
 }
 
 // testUserAddress gives a quick way to make a valid test address (no keys though)
@@ -2511,6 +2590,28 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"foo2.provenance.io", "*.jackthecat.io"}),
 			expectedReqAttr:  []string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"},
 		},
+		{
+			// The marker has 4 required attributes at this point.
+			name:             "should fail, would have too many required attributes",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(22)),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			// This only works if the previous failure didn't change anything.
+			name:             "should succeed, to add elements up to the max",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, numberedReqAttrs(21)),
+			expectedReqAttr:  append([]string{"*.provenance.io", "bar.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, numberedReqAttrs(21)...),
+		},
+		{
+			name:             "should fail, at max and adding one more",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{}, []string{"onemore.provenance.io"}),
+			expectedError:    "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name:             "should succeed, at max and removing one while adding one",
+			updateMsgRequest: *types.NewMsgUpdateRequiredAttributesRequest(rMarkerDenom, transferAuthUser, []string{"bar.provenance.io"}, []string{"onemore.provenance.io"}),
+			expectedReqAttr:  append([]string{"*.provenance.io", "foo2.provenance.io", "*.jackthecat.io"}, append(numberedReqAttrs(21), "onemore.provenance.io")...),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -2531,6 +2632,15 @@ func TestMsgUpdateRequiredAttributesRequest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// numberedReqAttrs returns count distinct required attribute names.
+func numberedReqAttrs(count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("attr%d.provenance.io", i)
+	}
+	return rv
 }
 
 func TestGetAuthority(t *testing.T) {
@@ -3431,6 +3541,10 @@ func (d dummyBankKeeper) GetDenomMetaData(_ context.Context, _ string) (banktype
 
 func (d dummyBankKeeper) SetDenomMetaData(_ context.Context, _ banktypes.Metadata) {}
 
+func (d dummyBankKeeper) DeleteDenomMetaData(_ context.Context, _ string) error {
+	return nil
+}
+
 func (d dummyBankKeeper) IterateAllBalances(_ context.Context, _ func(sdk.AccAddress, sdk.Coin) bool) {
 }
 
@@ -3607,6 +3721,179 @@ func TestMarkerCollectionsRoundTrip(t *testing.T) {
 		return false
 	})
 	assert.Len(t, navsAfterRemove, 0, "NAVs should be cleared after RemoveMarker")
+}
+
+func TestDeleteMarkerRemovesFeeGrants(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("feegrantcoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	allowance := func() *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("feegrantcoin", 1))}
+	}
+
+	// More than the default page size (100) to make sure they all get removed.
+	const numGrants = 150
+	var grantees []sdk.AccAddress
+	for i := 0; i < numGrants; i++ {
+		grantee := testUserAddress(fmt.Sprintf("grantee%d", i))
+		grantees = append(grantees, grantee)
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance()), "GrantAllowance %d", i)
+	}
+
+	// A grant from a different granter that should not be affected.
+	otherGranter := testUserAddress("othergranter")
+	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, otherGranter, grantees[0], allowance()), "GrantAllowance from other granter")
+
+	countGrants := func(granter sdk.AccAddress) int {
+		resp, err := app.FeeGrantKeeper.AllowancesByGranter(ctx, &feegrant.QueryAllowancesByGranterRequest{
+			Granter:    granter.String(),
+			Pagination: &query.PageRequest{Limit: numGrants * 2},
+		})
+		require.NoError(t, err, "AllowancesByGranter(%s)", granter)
+		return len(resp.Allowances)
+	}
+	require.Equal(t, numGrants, countGrants(markerAddr), "marker grants before Delete")
+	require.Equal(t, 1, countGrants(otherGranter), "other granter grants before Delete")
+
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+	require.Equal(t, numGrants, countGrants(markerAddr), "marker grants after Cancel")
+
+	_, err = server.Delete(ctx, &types.MsgDeleteRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Delete")
+
+	assert.Equal(t, 0, countGrants(markerAddr), "marker grants after Delete")
+	assert.Equal(t, 1, countGrants(otherGranter), "other granter grants after Delete")
+	for i, grantee := range grantees {
+		_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+		assert.Error(t, err, "GetAllowance(marker, grantee%d) after Delete", i)
+	}
+}
+
+func TestDeleteMarkerFeeGrantLookupGas(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("gascoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	allowance := func() *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	}
+	for i := 0; i < 3; i++ {
+		grantee := testUserAddress(fmt.Sprintf("grantee%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance()), "GrantAllowance %d", i)
+	}
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	deleteGas := func(ctx sdk.Context) storetypes.Gas {
+		ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		_, err := server.Delete(ctx, &types.MsgDeleteRequest{Denom: mac.Denom, Administrator: user.String()})
+		require.NoError(t, err, "Delete")
+		_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, testUserAddress("grantee0"))
+		require.Error(t, err, "GetAllowance(marker, grantee0) after Delete")
+		return ctx.GasMeter().GasConsumed()
+	}
+
+	fewCtx, _ := ctx.CacheContext()
+	fewGas := deleteGas(fewCtx)
+
+	// Lots of allowances from other granters shouldn't change how much gas the delete uses.
+	manyCtx, _ := ctx.CacheContext()
+	for i := 0; i < 500; i++ {
+		granter := testUserAddress(fmt.Sprintf("othergranter%d", i))
+		require.NoError(t, app.FeeGrantKeeper.GrantAllowance(manyCtx, granter, user, allowance()), "GrantAllowance other %d", i)
+	}
+	manyGas := deleteGas(manyCtx)
+
+	assert.Equal(t, int(fewGas), int(manyGas), "gas used by Delete with few vs many other allowances")
+}
+
+func TestRevokeGrantAllowanceCancelledMarker(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	server := markerkeeper.NewMsgServerImpl(*app.MarkerKeeper)
+
+	user := testUserAddress("test")
+	mac := types.NewEmptyMarkerAccount("revokecoin", user.String(), []types.AccessGrant{
+		*types.NewAccessGrant(user, []types.Access{types.Access_Admin, types.Access_Delete}),
+	})
+	require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(mac.Denom, 1)), "SetSupply")
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+	markerAddr := mac.GetAddress()
+
+	grantee := testUserAddress("grantee")
+	allowance := &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 1))}
+	require.NoError(t, app.FeeGrantKeeper.GrantAllowance(ctx, markerAddr, grantee, allowance), "GrantAllowance")
+
+	_, err := server.Cancel(ctx, &types.MsgCancelRequest{Denom: mac.Denom, Administrator: user.String()})
+	require.NoError(t, err, "Cancel")
+
+	_, err = server.RevokeGrantAllowance(ctx, &types.MsgRevokeGrantAllowanceRequest{
+		Denom:         mac.Denom,
+		Administrator: user.String(),
+		Grantee:       grantee.String(),
+	})
+	require.NoError(t, err, "RevokeGrantAllowance on cancelled marker")
+	_, err = app.FeeGrantKeeper.GetAllowance(ctx, markerAddr, grantee)
+	require.Error(t, err, "GetAllowance after RevokeGrantAllowance")
+}
+
+func TestAddMarkerAccountDeletesDenomMetadata(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	user := testUserAddress("test")
+	newMarker := func(denom string) *types.MarkerAccount {
+		mac := types.NewEmptyMarkerAccount(denom, user.String(), []types.AccessGrant{
+			*types.NewAccessGrant(user, []types.Access{types.Access_Admin}),
+		})
+		require.NoError(t, mac.SetSupply(sdk.NewInt64Coin(denom, 1)), "SetSupply(%q)", denom)
+		return mac
+	}
+	newMetadata := func(denom string) banktypes.Metadata {
+		return banktypes.Metadata{
+			Description: "metadata for " + denom,
+			DenomUnits:  []*banktypes.DenomUnit{{Denom: denom, Exponent: 0}},
+			Base:        denom,
+			Display:     denom,
+			Name:        denom,
+			Symbol:      strings.ToUpper(denom),
+		}
+	}
+
+	// Leftover metadata for the denom of the marker being created, and metadata for an unrelated denom.
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("leftovercoin"))
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("othercoin"))
+
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("leftovercoin")), "AddMarkerAccount(leftovercoin)")
+	assert.False(t, app.BankKeeper.HasDenomMetaData(ctx, "leftovercoin"), "HasDenomMetaData(leftovercoin) after AddMarkerAccount")
+	assert.True(t, app.BankKeeper.HasDenomMetaData(ctx, "othercoin"), "HasDenomMetaData(othercoin) after AddMarkerAccount")
+
+	// Creating a marker that doesn't have any metadata is fine too.
+	require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("freshcoin")), "AddMarkerAccount(freshcoin)")
+	assert.False(t, app.BankKeeper.HasDenomMetaData(ctx, "freshcoin"), "HasDenomMetaData(freshcoin) after AddMarkerAccount")
+
+	// A failed attempt to re-add an existing marker should not delete its metadata.
+	app.BankKeeper.SetDenomMetaData(ctx, newMetadata("leftovercoin"))
+	require.Error(t, app.MarkerKeeper.AddMarkerAccount(ctx, newMarker("leftovercoin")), "AddMarkerAccount(leftovercoin) again")
+	assert.True(t, app.BankKeeper.HasDenomMetaData(ctx, "leftovercoin"), "HasDenomMetaData(leftovercoin) after failed AddMarkerAccount")
 }
 
 func TestIterateMarkersCollections(t *testing.T) {

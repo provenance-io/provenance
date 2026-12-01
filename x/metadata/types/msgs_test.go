@@ -2,6 +2,7 @@ package types_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -172,6 +173,50 @@ func TestWriteScopeValidation(t *testing.T) {
 	msg.Signers = []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}
 	err = msg.Scope.ValidateBasic()
 	require.NoError(t, err, "valid add scope request")
+
+	msg.Signers = []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}
+	err = msg.ValidateBasic()
+	require.EqualError(t, err, `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`, "duplicate signers")
+}
+
+func TestValidateSignersAreUnique(t *testing.T) {
+	addrs := NumberedAddrs(3)
+	tests := []struct {
+		name    string
+		signers []string
+		expErr  string
+	}{
+		{name: "nil", signers: nil, expErr: ""},
+		{name: "empty", signers: []string{}, expErr: ""},
+		{name: "one", signers: addrs[:1], expErr: ""},
+		{name: "three unique", signers: addrs, expErr: ""},
+		{
+			name:    "two the same",
+			signers: []string{addrs[0], addrs[0]},
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addrs[0]),
+		},
+		{
+			name:    "duplicate not adjacent",
+			signers: []string{addrs[0], addrs[1], addrs[2], addrs[1]},
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 1 and 3", addrs[1]),
+		},
+		{
+			name:    "same address many times",
+			signers: slices.Repeat(addrs[2:], 10_000),
+			expErr:  fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addrs[2]),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateSignersAreUnique(tc.signers)
+			if len(tc.expErr) > 0 {
+				require.EqualError(t, err, tc.expErr, "ValidateSignersAreUnique")
+			} else {
+				require.NoError(t, err, "ValidateSignersAreUnique")
+			}
+		})
+	}
 }
 
 func TestAddScopeDataAccessValidateBasic(t *testing.T) {
@@ -207,6 +252,25 @@ func TestAddScopeDataAccessValidateBasic(t *testing.T) {
 			NewMsgAddScopeDataAccessRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			false,
 			"",
+		},
+		"max data access addresses": {
+			msg:     NewMsgAddScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr: false,
+		},
+		"too many data access addresses": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess+1), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to add (max 100, but found 101)",
+		},
+		"too many data access addresses, last one invalid": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, append(NumberedAddrs(MaxDataAccess), "notabech32address"), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to add (max 100, but found 101)",
+		},
+		"duplicate signer": {
+			msg:      NewMsgAddScopeDataAccessRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, append(NumberedAddrs(3), NumberedAddrs(2)[1])),
+			wantErr:  true,
+			errorMsg: fmt.Sprintf("duplicate signer %q at indexes 1 and 3", NumberedAddrs(2)[1]),
 		},
 	}
 
@@ -257,6 +321,15 @@ func TestDeleteScopeDataAccessValidateBasic(t *testing.T) {
 			NewMsgDeleteScopeDataAccessRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			false,
 			"",
+		},
+		"max data access addresses": {
+			msg:     NewMsgDeleteScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr: false,
+		},
+		"too many data access addresses": {
+			msg:      NewMsgDeleteScopeDataAccessRequest(actualScopeId, NumberedAddrs(MaxDataAccess+1), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "too many data access addresses to delete (max 100, but found 101)",
 		},
 	}
 
@@ -336,6 +409,51 @@ func TestAddScopeOwnersValidateBasic(t *testing.T) {
 			),
 			"",
 		},
+		{
+			name: "25 owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(NumberedAddrs(25)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "",
+		},
+		{
+			name: "26 owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(NumberedAddrs(26)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: too many new owners (max 25, but found 26)",
+		},
+		{
+			name: "26 owners, all the same",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(slices.Repeat([]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, 26)...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: too many new owners (max 25, but found 26)",
+		},
+		{
+			name: "duplicate signer",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				[]Party{{Address: "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", Role: PartyType_PARTY_TYPE_OWNER}},
+				slices.Repeat([]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, 1000),
+			),
+			errorMsg: `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`,
+		},
+		{
+			name: "duplicate owners",
+			msg: NewMsgAddScopeOwnerRequest(
+				actualScopeId,
+				OwnerPartyList(append(NumberedAddrs(3), NumberedAddrs(1)[0])...),
+				[]string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"},
+			),
+			errorMsg: "invalid owners: duplicate parties not allowed: address = " + NumberedAddrs(1)[0] + ", role = OWNER, indexes: 0, 3",
+		},
 	}
 
 	for _, tc := range cases {
@@ -383,6 +501,21 @@ func TestDeleteScopeOwnerValidateBasic(t *testing.T) {
 			NewMsgDeleteScopeOwnerRequest(actualScopeId, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
 			false,
 			"",
+		},
+		"25 owners": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, NumberedAddrs(25), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  false,
+			errorMsg: "",
+		},
+		"26 owners": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, NumberedAddrs(26), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "invalid owners: too many owners to delete (max 25, found 26)",
+		},
+		"26 owners, last one invalid": {
+			msg:      NewMsgDeleteScopeOwnerRequest(actualScopeId, append(NumberedAddrs(25), "notabech32address"), []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: "invalid owners: too many owners to delete (max 25, found 26)",
 		},
 	}
 
@@ -677,6 +810,11 @@ func TestMsgAddContractSpecToScopeSpecRequestValidateBasic(t *testing.T) {
 			false,
 			"",
 		},
+		"duplicate signer": {
+			msg:      NewMsgAddContractSpecToScopeSpecRequest(contractSpecID, scopeSpecID, []string{"cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck", "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck"}),
+			wantErr:  true,
+			errorMsg: `duplicate signer "cosmos1sh49f6ze3vn7cdl2amh2gnc70z5mten3y08xck" at indexes 0 and 1`,
+		},
 	}
 
 	for n, tc := range cases {
@@ -950,6 +1088,11 @@ func TestMsgAddNetAssetValueValidateBasic(t *testing.T) {
 			name:   "duplicate net asset values",
 			msg:    MsgAddNetAssetValuesRequest{ScopeId: scopeID, NetAssetValues: []NetAssetValue{netAssetValue1, netAssetValue2, netAssetValue2}, Signers: []string{addr}},
 			expErr: "list of net asset values contains duplicates",
+		},
+		{
+			name:   "duplicate signer",
+			msg:    MsgAddNetAssetValuesRequest{ScopeId: scopeID, NetAssetValues: []NetAssetValue{netAssetValue1, netAssetValue2}, Signers: []string{addr, addr}},
+			expErr: fmt.Sprintf("duplicate signer %q at indexes 0 and 1", addr),
 		},
 		{
 			name:   "incorrect meta address",

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sdkmath "cosmossdk.io/math"
+
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/provenance-io/provenance/testutil/assertions"
@@ -280,6 +281,12 @@ func TestIntersectionUint64(t *testing.T) {
 		{name: "three three one same", a: []uint64{1, 2, 3}, b: []uint64{4, 5, 1}, exp: []uint64{1}},
 		{name: "three three two same", a: []uint64{1, 2, 3}, b: []uint64{3, 4, 2}, exp: []uint64{2, 3}},
 		{name: "three three all same diff order", a: []uint64{1, 2, 3, 2, 1}, b: []uint64{2, 1, 1, 1, 2, 3, 1}, exp: []uint64{1, 2, 3}},
+		{name: "10 and 1, no dups", a: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, b: []uint64{11}, exp: nil},
+		{name: "10 and 1, one dups", a: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, b: []uint64{5}, exp: []uint64{5}},
+		{name: "1 and 10, no dups", a: []uint64{11}, b: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, exp: nil},
+		{name: "1 and 10, one dups", a: []uint64{4}, b: []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, exp: []uint64{4}},
+		{name: "6 and 6, same, diff order", a: []uint64{1, 2, 3, 4, 6, 5}, b: []uint64{6, 5, 4, 3, 2, 1}, exp: []uint64{1, 2, 3, 4, 6, 5}},
+		{name: "6 and 6, 2 same", a: []uint64{1, 2, 3, 4, 6, 5}, b: []uint64{8, 7, 6, 9, 3, 10}, exp: []uint64{3, 6}},
 	}
 
 	for _, tc := range tests {
@@ -525,6 +532,56 @@ func TestIntersectionOfCoin(t *testing.T) {
 			options2: []sdk.Coin{coin(5, "toe"), coin(3, "elbow"), coin(1, "finger")},
 			expected: []sdk.Coin{coin(1, "finger"), coin(3, "elbow")},
 		},
+		// Cases with 10+ total entries use the map-based approach.
+		{
+			name:     "five five none common",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(1, "hip"), coin(2, "neck"), coin(3, "ankle"), coin(4, "heel"), coin(5, "chin")},
+			expected: nil,
+		},
+		{
+			name:     "five five same denoms different amounts",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(10, "finger"), coin(20, "toe"), coin(30, "elbow"), coin(40, "knee"), coin(50, "wrist")},
+			expected: nil,
+		},
+		{
+			name:     "five five two common",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(5, "wrist"), coin(2, "neck"), coin(2, "toe"), coin(4, "heel"), coin(5, "chin")},
+			expected: []sdk.Coin{coin(2, "toe"), coin(5, "wrist")},
+		},
+		{
+			name:     "five five all same different order",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(5, "wrist"), coin(4, "knee"), coin(3, "elbow"), coin(2, "toe"), coin(1, "finger")},
+			expected: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+		},
+		{
+			name:     "six four duplicates in first list",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(1, "finger"), coin(3, "elbow"), coin(1, "finger"), coin(2, "toe")},
+			options2: []sdk.Coin{coin(2, "toe"), coin(1, "finger"), coin(9, "hip"), coin(1, "finger")},
+			expected: []sdk.Coin{coin(1, "finger"), coin(2, "toe")},
+		},
+		{
+			name:     "nine total entries one common",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee")},
+			options2: []sdk.Coin{coin(1, "hip"), coin(2, "neck"), coin(3, "elbow"), coin(4, "heel"), coin(5, "chin")},
+			expected: []sdk.Coin{coin(3, "elbow")},
+		},
+		{
+			name:     "ten total entries one common",
+			options1: []sdk.Coin{coin(1, "finger"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(1, "hip"), coin(2, "neck"), coin(3, "elbow"), coin(4, "heel"), coin(5, "chin")},
+			expected: []sdk.Coin{coin(3, "elbow")},
+		},
+		{
+			// These would both have the String() "12x".
+			name:     "amount and denom that would collide if concatenated",
+			options1: []sdk.Coin{coin(1, "2x"), coin(2, "toe"), coin(3, "elbow"), coin(4, "knee"), coin(5, "wrist")},
+			options2: []sdk.Coin{coin(12, "x"), coin(2, "neck"), coin(3, "ankle"), coin(4, "heel"), coin(5, "chin")},
+			expected: nil,
+		},
 	}
 
 	for _, tc := range tests {
@@ -535,6 +592,8 @@ func TestIntersectionOfCoin(t *testing.T) {
 			}
 			require.NotPanics(t, testFunc, "IntersectionOfCoin")
 			assert.Equal(t, tc.expected, actual, "IntersectionOfCoin result")
+			naive := intersection(tc.options1, tc.options2, CoinEquals)
+			assert.Equal(t, naive, actual, "IntersectionOfCoin result compared to naive intersection")
 		})
 	}
 }
