@@ -56,11 +56,27 @@ func (a AccountAmount) Validate() error {
 
 // SumAccountAmounts gets the total of all the amounts in the provided entries.
 func SumAccountAmounts(entries []AccountAmount) sdk.Coins {
-	var rv sdk.Coins
+	// Not using coins.Add in a loop here because of its performance problems.
+	totals := make(map[string]sdkmath.Int)
+	denoms := make([]string, 0)
 	for _, entry := range entries {
-		rv = rv.Add(entry.Amount...)
+		for _, coin := range entry.Amount {
+			if cur, ok := totals[coin.Denom]; ok {
+				totals[coin.Denom] = cur.Add(coin.Amount)
+			} else {
+				totals[coin.Denom] = coin.Amount
+				denoms = append(denoms, coin.Denom)
+			}
+		}
 	}
-	return rv
+	rv := make(sdk.Coins, 0, len(totals))
+	for _, denom := range denoms {
+		amt := totals[denom]
+		if !amt.IsZero() {
+			rv = append(rv, sdk.Coin{Denom: denom, Amount: amt})
+		}
+	}
+	return rv.Sort()
 }
 
 // SimplifyAccountAmounts combines entries with the same account into a single entry.
@@ -69,19 +85,20 @@ func SimplifyAccountAmounts(entries []AccountAmount) []AccountAmount {
 		return entries
 	}
 
-	amounts := make(map[string]sdk.Coins)
+	// Not using coins.Add in a loop here because of its performance problems.
+	// Instead, group the entries by account and sum each group once.
+	entriesByAddr := make(map[string][]AccountAmount)
 	addrs := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if _, known := amounts[entry.Account]; !known {
-			amounts[entry.Account] = nil
+		if _, known := entriesByAddr[entry.Account]; !known {
 			addrs = append(addrs, entry.Account)
 		}
-		amounts[entry.Account] = amounts[entry.Account].Add(entry.Amount...)
+		entriesByAddr[entry.Account] = append(entriesByAddr[entry.Account], entry)
 	}
 
 	rv := make([]AccountAmount, len(addrs))
 	for i, addr := range addrs {
-		rv[i] = AccountAmount{Account: addr, Amount: amounts[addr]}
+		rv[i] = AccountAmount{Account: addr, Amount: SumAccountAmounts(entriesByAddr[addr])}
 	}
 
 	return rv

@@ -65,7 +65,7 @@ func ValidateDataWithJSONSchema(schema map[string]interface{}, data []byte) erro
 	if err := json.Unmarshal(data, &jsonData); err != nil {
 		return fmt.Errorf("data is not valid JSON: %w", err)
 	}
-	return validateAgainstSchema(schema, jsonData)
+	return validateAgainstSchema(schema, jsonData, 10)
 }
 
 // validateAgainstSchema provides a minimal, dependency-free subset of JSON Schema validation
@@ -73,9 +73,13 @@ func ValidateDataWithJSONSchema(schema map[string]interface{}, data []byte) erro
 // - Supported types: object, array, string
 // - Object keywords: properties, required
 // - Array keywords: items
-func validateAgainstSchema(schema map[string]interface{}, jsonData interface{}) error {
+func validateAgainstSchema(schema map[string]interface{}, jsonData interface{}, depthLeft int) error {
 	if schema == nil {
 		return nil
+	}
+
+	if depthLeft <= 0 {
+		return fmt.Errorf("too many nested entries")
 	}
 
 	schemaType, _ := schema["type"].(string)
@@ -112,7 +116,7 @@ func validateAgainstSchema(schema map[string]interface{}, jsonData interface{}) 
 					return fmt.Errorf("invalid property %s definition", key)
 				}
 				if val, present := obj[key]; present {
-					if err := validateAgainstSchema(subSchema, val); err != nil {
+					if err := validateAgainstSchema(subSchema, val, depthLeft-1); err != nil {
 						return fmt.Errorf("invalid property %s definition: %w", key, err)
 					}
 				}
@@ -131,7 +135,7 @@ func validateAgainstSchema(schema map[string]interface{}, jsonData interface{}) 
 				return fmt.Errorf("invalid array items definition")
 			}
 			for i, item := range arr {
-				if err := validateAgainstSchema(itemSchema, item); err != nil {
+				if err := validateAgainstSchema(itemSchema, item, depthLeft-1); err != nil {
 					return fmt.Errorf("invalid array item definition at index %d: %w", i, err)
 				}
 			}

@@ -2,14 +2,19 @@ package keeper
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	vaulttypes "github.com/provlabs/vault/types"
 
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
+	"cosmossdk.io/x/feegrant"
+	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 
 	"github.com/cosmos/cosmos-sdk/telemetry"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/query"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
@@ -68,6 +73,13 @@ func (k Keeper) AddMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) e
 	marker = k.NewMarker(ctx, marker)
 
 	if err := marker.ValidateWithAccessControl(); err != nil {
+		return err
+	}
+
+	// Get rid of any denom metadata that might exist from a previous incarnation of this marker.
+	// We do this here (instead of when canceling or deleting a marker) so that the old one
+	// sticks around, in case we need the info from it.
+	if err := k.bankKeeper.DeleteDenomMetaData(ctx, marker.GetDenom()); err != nil {
 		return err
 	}
 
@@ -619,12 +631,13 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 
 	// status must currently be set to cancelled
 	if m.GetStatus() != types.StatusCancelled {
-		return fmt.Errorf("can only delete markeraccounts in the Cancelled status")
+		return fmt.Errorf("can only delete marker accounts in the Cancelled status")
 	}
 
 	// require full supply of coin for marker to be contained within the marker account (no outstanding delegations)
+	mAddr := m.GetAddress()
 	totalSupply := k.bankKeeper.GetSupply(ctx, denom).Amount
-	escrow := k.bankKeeper.GetAllBalances(ctx, m.GetAddress())
+	escrow := k.bankKeeper.GetAllBalances(ctx, mAddr)
 	inCirculation := totalSupply.Sub(escrow.AmountOf(denom))
 	if inCirculation.GT(sdkmath.ZeroInt()) {
 		// use %v since %d doesn't apply to Int (wraps big.Int)
@@ -637,9 +650,14 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 		return fmt.Errorf("could not decrease marker supply %s: %w", denom, err)
 	}
 
-	escrow = k.bankKeeper.GetAllBalances(ctx, m.GetAddress())
+	escrow = k.bankKeeper.GetAllBalances(ctx, mAddr)
 	if !escrow.IsZero() {
 		return fmt.Errorf("can not destroy marker due to balances in escrow: %s", escrow)
+	}
+
+	// Delete all the feegrants and authz grants issued by the marker.
+	if err = k.removeFeeGrantsFromMarker(ctx, mAddr); err != nil {
+		return fmt.Errorf("failed to remove fee grants issued by marker %s: %w", mAddr, err)
 	}
 
 	// get the updated state of the marker after supply burn...
@@ -660,6 +678,49 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 	markerDeleteEvent := types.NewEventMarkerDelete(denom, caller.String())
 
 	return ctx.EventManager().EmitTypedEvent(markerDeleteEvent)
+}
+
+// removeFeeGrantsFromMarker revokes all fee allowances that were granted by the given marker address.
+func (k Keeper) removeFeeGrantsFromMarker(ctx sdk.Context, markerAddr sdk.AccAddress) error {
+	granter := markerAddr.String()
+
+	// The feegrant store is keyed by grantee first, so looking up allowances by granter scans every allowance.
+	// We use an infinite gas meter for just the lookup so that cost doesn't depend on how many allowances exist
+	// on chain. Gas is still charged for each revocation below. If a marker has too many allowances to revoke in
+	// one Tx, they can be revoked using RevokeGrantAllowance before deleting the marker.
+	// Don't use a limit of math.MaxUint64 here. The pagination adds 1 to it (overflowing to 0) which can cause
+	// it to stop early. So we use math.MaxUint64-1 to get them all at once, but still follow the next key, just in case.
+	lookupCtx := ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	var grants []*feegrant.Grant
+	var nextKey []byte
+	for {
+		resp, err := k.feegrantKeeper.AllowancesByGranter(lookupCtx, &feegrant.QueryAllowancesByGranterRequest{
+			Granter:    granter,
+			Pagination: &query.PageRequest{Key: nextKey, Limit: math.MaxUint64 - 1},
+		})
+		if err != nil {
+			return fmt.Errorf("could not look up fee allowances: %w", err)
+		}
+		grants = append(grants, resp.Allowances...)
+		if resp.Pagination == nil || len(resp.Pagination.NextKey) == 0 {
+			break
+		}
+		nextKey = resp.Pagination.NextKey
+	}
+
+	if len(grants) == 0 {
+		return nil
+	}
+
+	server := feegrantkeeper.NewMsgServerImpl(k.feegrantKeeper)
+	for _, grant := range grants {
+		msg := &feegrant.MsgRevokeAllowance{Granter: granter, Grantee: grant.Grantee}
+		if _, err := server.RevokeAllowance(ctx, msg); err != nil {
+			return fmt.Errorf("could not revoke fee allowance to %s: %w", grant.Grantee, err)
+		}
+	}
+
+	return nil
 }
 
 // TransferCoin transfers restricted coins between to accounts when the administrator account holds the transfer

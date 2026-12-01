@@ -19,6 +19,11 @@ const (
 	OrderTypeByteBid = byte(0x01)
 )
 
+// maxOrderCount is the max number of orders that can be provided in a list.
+// 250 was arbitrarily chosen to hopefully be enough to not cause problems,
+// but short enough to limit processing.
+const maxOrderCount = 250
+
 // MaxExternalIDLength is the maximum length that an external id can have.
 // A 32 byte address as a bech32 string is 59 characters + the hrp.
 // E.g. a 32 byte address with hrp "pb" will be 61 characters long.
@@ -87,6 +92,9 @@ func validateCoin(field string, coin sdk.Coin) error {
 func ValidateOrderIDs(field string, orderIDs []uint64) error {
 	if len(orderIDs) == 0 {
 		return fmt.Errorf("no %s order ids provided", field)
+	}
+	if len(orderIDs) > maxOrderCount {
+		return fmt.Errorf("too many %s order ids provided (%d max, but %d provided)", field, maxOrderCount, len(orderIDs))
 	}
 	if ContainsUint64(orderIDs, 0) {
 		return fmt.Errorf("invalid %s order ids: cannot contain order id zero", field)

@@ -228,12 +228,34 @@ func (k Keeper) GetHoldCoin(ctx sdk.Context, addr sdk.AccAddress, denom string) 
 }
 
 // GetHoldCoins gets all funds on hold for a given account.
+// If an error is returned, the first return value will still contain all readable coins.
 func (k Keeper) GetHoldCoins(ctx sdk.Context, addr sdk.AccAddress) (sdk.Coins, error) {
-	var rv sdk.Coins
+	var amounts map[string]sdkmath.Int
+	var denoms []string
 	err := k.IterateHolds(ctx, addr, func(coin sdk.Coin) bool {
-		rv = rv.Add(coin)
+		if amounts == nil {
+			amounts = make(map[string]sdkmath.Int)
+		}
+		if amt, ok := amounts[coin.Denom]; ok {
+			amounts[coin.Denom] = amt.Add(coin.Amount)
+		} else {
+			amounts[coin.Denom] = coin.Amount
+			denoms = append(denoms, coin.Denom)
+		}
 		return false
 	})
+	// We ignore any error for now because we want this to report all known hold coins even if there's an error.
+
+	if len(denoms) == 0 {
+		return nil, err
+	}
+
+	rv := make(sdk.Coins, len(denoms))
+	for i, denom := range denoms {
+		// Not using NewCoin here because I don't want its checks to run here.
+		rv[i] = sdk.Coin{Denom: denom, Amount: amounts[denom]}
+	}
+	rv = rv.Sort()
 
 	return rv, err
 }

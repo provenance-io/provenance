@@ -2,7 +2,6 @@ package types
 
 import (
 	"fmt"
-	"slices"
 )
 
 // NewEventNFTRegistered returns a new EventNFTRegistered.
@@ -90,8 +89,9 @@ func GetChangeEvents(oldReg, newReg *RegistryEntry) ([]*EventRoleGranted, []*Eve
 			newAddrs = newEntry.Addresses
 		} else {
 			// Some addresses already have this role, find just the new ones.
+			oldAddrsMap := toStringMap(oldAddrs)
 			for _, newAddr := range newEntry.Addresses {
-				if !slices.Contains(oldAddrs, newAddr) {
+				if !oldAddrsMap[newAddr] {
 					newAddrs = append(newAddrs, newAddr)
 				}
 			}
@@ -113,8 +113,9 @@ func GetChangeEvents(oldReg, newReg *RegistryEntry) ([]*EventRoleGranted, []*Eve
 			oldAddrs = oldEntry.Addresses
 		} else {
 			// Some addresses keep this role, find just the ones that were removed.
+			newAddrsMap := toStringMap(newAddrs)
 			for _, oldAddr := range oldEntry.Addresses {
-				if !slices.Contains(newAddrs, oldAddr) {
+				if !newAddrsMap[oldAddr] {
 					oldAddrs = append(oldAddrs, oldAddr)
 				}
 			}
@@ -127,4 +128,13 @@ func GetChangeEvents(oldReg, newReg *RegistryEntry) ([]*EventRoleGranted, []*Eve
 	}
 
 	return granted, revoked
+}
+
+// toStringMap returns a map with an entry for each of the provided values.
+func toStringMap(vals []string) map[string]bool {
+	rv := make(map[string]bool, len(vals))
+	for _, val := range vals {
+		rv[val] = true
+	}
+	return rv
 }

@@ -48,6 +48,13 @@ func (k Keeper) AppendEntries(goCtx context.Context, ledgerKey *types.LedgerKey,
 		return err
 	}
 
+	// Group the existing entries by effective date so that each new entry only has to look at
+	// the entries with its date (instead of looking through all of the ledger's entries).
+	entriesByDate := make(map[int32][]*types.LedgerEntry)
+	for _, entry := range existingEntries {
+		entriesByDate[entry.EffectiveDate] = append(entriesByDate[entry.EffectiveDate], entry)
+	}
+
 	// Calculate the current block time in days since epoch for date validation.
 	blockTimeDays := helper.DaysSinceEpoch(ctx.BlockTime().UTC())
 	for _, newEntry := range entries {
@@ -69,8 +76,7 @@ func (k Keeper) AppendEntries(goCtx context.Context, ledgerKey *types.LedgerKey,
 		}
 
 		// Save the individual entry with proper sequencing and conflict resolution.
-		existingEntries, err = k.saveNewEntry(goCtx, ledgerKey, existingEntries, newEntry)
-		if err != nil {
+		if err = k.saveNewEntry(goCtx, ledgerKey, entriesByDate, newEntry); err != nil {
 			return err
 		}
 	}
@@ -84,14 +90,15 @@ func (k Keeper) AppendEntries(goCtx context.Context, ledgerKey *types.LedgerKey,
 //
 // This method is only designed for use by the AppendEntries method.
 //
-// Returns an updated list of existing entries.
+// The entriesByDate map should have all of the ledger's existing entries, grouped by effective date.
+// On success, the new entry is added to it.
 // Returns an error if conflicts are detected or if storage fails.
-func (k Keeper) saveNewEntry(goCtx context.Context, ledgerKey *types.LedgerKey, entries []*types.LedgerEntry, newEntry *types.LedgerEntry) ([]*types.LedgerEntry, error) {
+func (k Keeper) saveNewEntry(goCtx context.Context, ledgerKey *types.LedgerKey, entriesByDate map[int32][]*types.LedgerEntry, newEntry *types.LedgerEntry) error {
 	ctx := sdk.UnwrapSDKContext(goCtx)
 
 	// Make sure the new entry is valid.
 	if err := newEntry.Validate(); err != nil {
-		return nil, err
+		return err
 	}
 
 	// Get the string representation of the ledger key for use in key/value store operations.
@@ -99,17 +106,12 @@ func (k Keeper) saveNewEntry(goCtx context.Context, ledgerKey *types.LedgerKey, 
 	// Make sure the entry doesn't already exist.
 	newEntryKey := collections.Join(ledgerKeyStr, newEntry.CorrelationId)
 	if found, err := k.LedgerEntries.Has(goCtx, newEntryKey); found || err != nil {
-		return nil, types.NewErrCodeAlreadyExists(fmt.Sprintf("ledger entry with correlation id %q", newEntry.CorrelationId))
+		return types.NewErrCodeAlreadyExists(fmt.Sprintf("ledger entry with correlation id %q", newEntry.CorrelationId))
 	}
 
-	// Find entries with the same effective date for sequence number management.
+	// Get the entries with the same effective date for sequence number management.
 	// Entries with the same effective date must have unique sequence numbers.
-	var sameDateEntries []*types.LedgerEntry
-	for _, entry := range entries {
-		if entry.EffectiveDate == newEntry.EffectiveDate {
-			sameDateEntries = append(sameDateEntries, entry)
-		}
-	}
+	sameDateEntries := entriesByDate[newEntry.EffectiveDate]
 
 	// If there are entries with the same date, check for sequence number conflicts
 	// and manage the sequencing to maintain proper order.
@@ -135,14 +137,14 @@ func (k Keeper) saveNewEntry(goCtx context.Context, ledgerKey *types.LedgerKey, 
 			if pushNext {
 				// Prevent overflow of allowed range.
 				if err := types.ValidateSequence(entry.Sequence); err != nil {
-					return nil, err
+					return err
 				}
 
 				// Update the sequence number of the existing entry to resolve the conflict.
 				entry.Sequence++
 				key := collections.Join(ledgerKeyStr, entry.CorrelationId)
 				if err := k.LedgerEntries.Set(goCtx, key, *entry); err != nil {
-					return nil, fmt.Errorf("could not update sequence number of ledger entry with correlation id %q", entry.CorrelationId)
+					return fmt.Errorf("could not update sequence number of ledger entry with correlation id %q", entry.CorrelationId)
 				}
 			}
 		}
@@ -151,18 +153,18 @@ func (k Keeper) saveNewEntry(goCtx context.Context, ledgerKey *types.LedgerKey, 
 	// Store the new entry with its correlation ID as the key.
 	err := k.LedgerEntries.Set(goCtx, newEntryKey, *newEntry)
 	if err != nil {
-		return nil, fmt.Errorf("could not set ledger entry with correlation id %q", newEntry.CorrelationId)
+		return fmt.Errorf("could not set ledger entry with correlation id %q", newEntry.CorrelationId)
 	}
 
 	// Emit the ledger entry added event to notify other modules of the new entry.
 	// This allows for proper event handling and external integrations.
 	err = ctx.EventManager().EmitTypedEvent(types.NewEventLedgerEntryAdded(ledgerKey, newEntry.CorrelationId))
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	entries = append(entries, newEntry)
-	return entries, nil
+	entriesByDate[newEntry.EffectiveDate] = append(sameDateEntries, newEntry)
+	return nil
 }
 
 // UpdateEntryBalances updates the balance amounts and applied amounts for an existing ledger entry.

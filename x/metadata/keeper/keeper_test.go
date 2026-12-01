@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -110,6 +111,15 @@ func ownerPartyList(addresses ...string) []types.Party {
 		retval[i] = types.Party{Address: addr, Role: types.PartyType_PARTY_TYPE_OWNER}
 	}
 	return retval
+}
+
+// numberedAddrs returns count distinct bech32 account address strings.
+func numberedAddrs(count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = sdk.AccAddress(fmt.Sprintf("numbered_addr_%06d", i)).String()
+	}
+	return rv
 }
 
 // addrsToStrings returns the bech32 address of each of the provided addrs.

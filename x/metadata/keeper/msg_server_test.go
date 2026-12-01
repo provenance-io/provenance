@@ -660,6 +660,39 @@ func (s *MsgServerTestSuite) TestWriteScope() {
 			// validating a change to the value owner. So even though they're in the signers list, they don't count.
 			expErr: "smart contract signer " + scUserAddr.String() + " is not authorized: invalid request",
 		},
+		{
+			name: "new scope with too many owners",
+			msg: types.MsgWriteScopeRequest{
+				Scope: types.Scope{
+					ScopeId:         s.scopeID(50),
+					SpecificationId: scopeSpecID,
+					Owners:          ownerPartyList(numberedAddrs(26)...),
+				},
+				Signers: []string{scopeOwnerAddr.String()},
+			},
+			expErr: "invalid scope owners: too many owners (25 max, but found 26): invalid request",
+		},
+		{
+			name: "updating scope to have too many owners",
+			setup: func(ctx sdk.Context) {
+				scope := types.Scope{
+					ScopeId:         s.scopeID(51),
+					SpecificationId: scopeSpecID,
+					Owners:          ownerPartyList(numberedAddrs(25)...),
+				}
+				err := s.app.MetadataKeeper.SetScope(ctx, scope)
+				s.Require().NoError(err, "setup: SetScope with 25 owners")
+			},
+			msg: types.MsgWriteScopeRequest{
+				Scope: types.Scope{
+					ScopeId:         s.scopeID(51),
+					SpecificationId: scopeSpecID,
+					Owners:          ownerPartyList(numberedAddrs(26)...),
+				},
+				Signers: numberedAddrs(25),
+			},
+			expErr: "invalid scope owners: too many owners (25 max, but found 26): invalid request",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1073,6 +1106,68 @@ func (s *MsgServerTestSuite) TestDeleteScope() {
 	}
 }
 
+func (s *MsgServerTestSuite) TestAddScopeDataAccessTooMany() {
+	scopeSpecID := types.ScopeSpecMetadataAddress(uuid.New())
+	addrs := numberedAddrs(types.MaxDataAccess + 1)
+
+	tests := []struct {
+		name     string
+		existing []string
+		toAdd    []string
+		expErr   string
+		expTotal int
+	}{
+		{
+			name:     "95 existing, 5 added: reaches the max",
+			existing: addrs[:95],
+			toAdd:    addrs[95:100],
+			expTotal: 100,
+		},
+		{
+			name:     "95 existing, 6 added",
+			existing: addrs[:95],
+			toAdd:    addrs[95:101],
+			expErr:   "too many data access addresses on scope (max 100, but found 101): invalid request",
+			expTotal: 95,
+		},
+		{
+			name:     "100 existing, 1 added",
+			existing: addrs[:100],
+			toAdd:    addrs[100:101],
+			expErr:   "too many data access addresses on scope (max 100, but found 101): invalid request",
+			expTotal: 100,
+		},
+		{
+			name:     "95 existing, 5 added with duplicates in the request: reaches the max",
+			existing: addrs[:95],
+			toAdd:    append(addrs[95:100], addrs[95:100]...),
+			expTotal: 100,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			scope := types.Scope{
+				ScopeId:         types.ScopeMetadataAddress(uuid.New()),
+				SpecificationId: scopeSpecID,
+				Owners:          ownerPartyList(s.user1),
+				DataAccess:      tc.existing,
+			}
+			err := s.app.MetadataKeeper.SetScope(s.ctx, scope)
+			s.Require().NoError(err, "setup: SetScope")
+
+			msg := types.NewMsgAddScopeDataAccessRequest(scope.ScopeId, tc.toAdd, []string{s.user1})
+			_, err = s.msgServer.AddScopeDataAccess(s.ctx, msg)
+			s.AssertErrorValue(err, tc.expErr, "error from msgServer.AddScopeDataAccess")
+
+			actScope, found := s.app.MetadataKeeper.GetScope(s.ctx, scope.ScopeId)
+			if s.Assert().True(found, "found bool from GetScope after msgServer.AddScopeDataAccess") {
+				s.Assert().Len(actScope.DataAccess, tc.expTotal, "data access addresses after msgServer.AddScopeDataAccess")
+			}
+		})
+	}
+}
+
 func (s *MsgServerTestSuite) TestAddAndDeleteScopeDataAccess() {
 	scopeSpecID := types.ScopeSpecMetadataAddress(uuid.New())
 	scopeSpec := types.NewScopeSpecification(scopeSpecID, nil, []string{s.user1}, []types.PartyType{types.PartyType_PARTY_TYPE_OWNER}, []types.MetadataAddress{})
@@ -1400,6 +1495,58 @@ func (s *MsgServerTestSuite) TestAddAndDeleteScopeOwners() {
 		assert.Equal(t, scopeA.ValueOwnerAddress, scopeC.ValueOwnerAddress, "add ValueOwnerAddress")
 		assert.Equal(t, scopeA.Owners, scopeC.Owners, "add Owners")
 	})
+}
+
+func (s *MsgServerTestSuite) TestAddScopeOwnerTooMany() {
+	scopeSpecID := types.ScopeSpecMetadataAddress(uuid.New())
+	addrs := numberedAddrs(27)
+
+	tests := []struct {
+		name     string
+		existing []string
+		toAdd    []string
+		expErr   string
+	}{
+		{
+			name:     "26 new owners",
+			existing: addrs[:1],
+			toAdd:    addrs[1:27],
+			expErr:   "invalid owners: too many new owners (max 25, but found 26): invalid request",
+		},
+		{
+			name:     "20 existing owners, 6 new owners",
+			existing: addrs[:20],
+			toAdd:    addrs[20:26],
+			expErr:   "invalid scope owners: too many owners (25 max, but found 26): invalid request",
+		},
+		{
+			name:     "25 existing owners, 1 new owner",
+			existing: addrs[:25],
+			toAdd:    addrs[25:26],
+			expErr:   "invalid scope owners: too many owners (25 max, but found 26): invalid request",
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			scope := types.Scope{
+				ScopeId:         types.ScopeMetadataAddress(uuid.New()),
+				SpecificationId: scopeSpecID,
+				Owners:          ownerPartyList(tc.existing...),
+			}
+			err := s.app.MetadataKeeper.SetScope(s.ctx, scope)
+			s.Require().NoError(err, "setup: SetScope")
+
+			msg := types.NewMsgAddScopeOwnerRequest(scope.ScopeId, ownerPartyList(tc.toAdd...), tc.existing)
+			_, err = s.msgServer.AddScopeOwner(s.ctx, msg)
+			s.Assert().EqualError(err, tc.expErr, "error from msgServer.AddScopeOwner")
+
+			actScope, found := s.app.MetadataKeeper.GetScope(s.ctx, scope.ScopeId)
+			if s.Assert().True(found, "found bool from GetScope after msgServer.AddScopeOwner") {
+				s.Assert().Equal(scope.Owners, actScope.Owners, "scope owners after msgServer.AddScopeOwner")
+			}
+		})
+	}
 }
 
 func (s *MsgServerTestSuite) TestUpdateValueOwners() {
