@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
+	banktestutil "github.com/cosmos/cosmos-sdk/x/bank/testutil"
 	transfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	channeltypes "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
@@ -19,6 +23,7 @@ import (
 	"github.com/provenance-io/provenance/x/ibchooks/keeper"
 	"github.com/provenance-io/provenance/x/ibchooks/types"
 	v2 "github.com/provenance-io/provenance/x/ibchooks/v2"
+	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
 // --- helpers ---
@@ -882,4 +887,65 @@ func TestOnRecvPacket_ProtobufEncoding_WasmRewrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, expectedSender, modifiedData.Receiver,
 		"receiver should be rewritten for protobuf-encoded wasm-routed packet")
+}
+
+func TestOnRecvPacket_SquattedMarkerAddr(t *testing.T) {
+	// Anyone can create a (non-marker) account at an ibc denom's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not prevent that denom from being received.
+	app := newMockApp()
+	provApp := provenanceapp.Setup(t)
+	ctx := provApp.BaseApp.NewContext(false).WithEventManager(sdk.NewEventManager())
+	mw := v2.NewIBCModule(
+		app,
+		provApp.IBCKeeper,
+		provApp.IBCHooksKeeper,
+		provApp.WasmKeeper,
+		provApp.Ics20MarkerHooks,
+		sdk.GetConfig().GetBech32AccountAddrPrefix(),
+	)
+
+	data := sampleData()
+	data.Memo = ""
+	payload := makePayload(t, data, transfertypes.EncodingJSON)
+	ibcDenom := transfertypes.NewDenom(data.Denom, transfertypes.NewHop(payload.DestinationPort, "dst-client")).IBCDenom()
+	markerAddr := markertypes.MustGetMarkerAddress(ibcDenom)
+
+	planter := sdk.AccAddress("planter_____________")
+	amt := sdk.NewCoins(sdk.NewInt64Coin("plantcoin", 1))
+	require.NoError(t, banktestutil.FundAccount(ctx, provApp.BankKeeper, planter, amt), "FundAccount(planter)")
+	plantMsg := vestingtypes.NewMsgCreateVestingAccount(planter, markerAddr, amt, time.Now().Add(time.Hour).Unix(), false)
+	_, err := vesting.NewMsgServerImpl(provApp.AccountKeeper, provApp.BankKeeper).CreateVestingAccount(ctx, plantMsg)
+	require.NoError(t, err, "CreateVestingAccount(%s)", markerAddr)
+	_, err = provApp.MarkerKeeper.GetMarker(ctx, markerAddr)
+	require.Error(t, err, "GetMarker(%s) after planting a non-marker account", markerAddr)
+
+	result := mw.OnRecvPacket(ctx, "src-client", "dst-client", 1, payload, nil)
+	assert.Equal(t, channeltypesv2.PacketStatus_Success, result.Status, "result status, ack: %s", string(result.Acknowledgement))
+	assert.True(t, app.onRecvPacketCalled, "app.OnRecvPacket called")
+
+	marker, err := provApp.MarkerKeeper.GetMarkerByDenom(ctx, ibcDenom)
+	require.NoError(t, err, "GetMarkerByDenom(%q)", ibcDenom)
+	assert.Equal(t, ibcDenom, marker.GetDenom(), "marker denom")
+}
+
+func TestOnRecvPacket_InvalidUnwoundDenom(t *testing.T) {
+	// A denom that's coming back to this chain (prefixed with the packet's source port/client), but with an
+	// unparsable remainder, ends up as "ibc/a b", which has the "ibc/" prefix, but isn't a valid denom.
+	// That should result in an error ack (not a panic).
+	app := newMockApp()
+	mw, ctx := newTestModule(t, app)
+
+	srcClient := "07-tendermint-0"
+	data := sampleData()
+	data.Memo = ""
+	data.Denom = "transfer/" + srcClient + "/ibc/a b"
+	payload := makePayload(t, data, transfertypes.EncodingJSON)
+
+	var result channeltypesv2.RecvPacketResult
+	testFunc := func() {
+		result = mw.OnRecvPacket(ctx, srcClient, "dst-client", 1, payload, nil)
+	}
+	require.NotPanics(t, testFunc, "OnRecvPacket")
+	assert.False(t, app.onRecvPacketCalled, "app.OnRecvPacket called")
+	requireErrorAck(t, ctx, result, types.ErrMarkerError, 12, "invalid denom: ibc/a b")
 }

@@ -48,17 +48,13 @@ func (h MarkerHooks) AddMarker(ctx sdktypes.Context, packet exported.PacketI, ib
 	if !strings.HasPrefix(ibcDenom, "ibc/") {
 		return nil
 	}
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
+	if err != nil {
+		return err
+	}
 
-	markerAddress, err := markertypes.MarkerAddress(ibcDenom)
-	if err != nil {
-		return err
-	}
-	marker, err := h.MarkerKeeper.GetMarker(ctx, markerAddress)
-	if err != nil {
-		return err
-	}
 	// If we already have a marker, we're good here.
-	if marker != nil {
+	if marker := h.MarkerKeeper.GetMarkerOrNil(ctx, markerAddr); marker != nil {
 		return nil
 	}
 	return h.createNewIbcMarker(ctx, data, ibcDenom, packet, ibcKeeper)
@@ -70,8 +66,12 @@ func (h MarkerHooks) createNewIbcMarker(ctx sdktypes.Context, data transfertypes
 	if !ok {
 		return fmt.Errorf("invalid amount %q", data.Amount)
 	}
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
+	if err != nil {
+		return err
+	}
 	marker := markertypes.NewMarkerAccount(
-		authtypes.NewBaseAccountWithAddress(markertypes.MustGetMarkerAddress(ibcDenom)),
+		authtypes.NewBaseAccountWithAddress(markerAddr),
 		sdktypes.NewCoin(ibcDenom, amount),
 		nil,
 		nil,

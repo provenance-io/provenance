@@ -813,6 +813,51 @@ func (s *AddressTestSuite) TestMetadataAddressFromDenom() {
 	}
 }
 
+func (s *AddressTestSuite) TestIsMetadataDenom() {
+	newUUID := func(name string, i int) uuid.UUID {
+		bz := []byte(fmt.Sprintf("%s[%d]________________", name, i))[:16]
+		rv, err := uuid.FromBytes(bz)
+		s.Require().NoError(err, "%s[%d]: uuid.FromBytes(%v)", name, i, bz)
+		return rv
+	}
+	scopeID := ScopeMetadataAddress(newUUID("scope", 0))
+	sessionID := SessionMetadataAddress(newUUID("session", 1), newUUID("session", 2))
+	recordID := RecordMetadataAddress(newUUID("record", 3), "money1")
+	scopeSpecID := ScopeSpecMetadataAddress(newUUID("scopespec", 4))
+	contractSpecID := ContractSpecMetadataAddress(newUUID("contractspec", 5))
+	recordSpecID := RecordSpecMetadataAddress(newUUID("recordspec", 6), "money2")
+
+	tests := []struct {
+		name  string
+		denom string
+		exp   bool
+	}{
+		{name: "empty", denom: "", exp: false},
+		{name: "non-medatadata denom", denom: "nhash", exp: false},
+		{name: "starts with nft without the slash", denom: "nft" + scopeID.String(), exp: false},
+		{name: "just the prefix", denom: DenomPrefix, exp: false},
+		{name: "invalid address", denom: DenomPrefix + sdk.AccAddress("nope_nope_nope_nope_").String(), exp: false},
+		{name: "just a scope id", denom: scopeID.String(), exp: false},
+		{name: "scope", denom: scopeID.Denom(), exp: true},
+		{name: "session", denom: sessionID.Denom(), exp: true},
+		{name: "record", denom: recordID.Denom(), exp: true},
+		{name: "scope spec", denom: scopeSpecID.Denom(), exp: true},
+		{name: "contract spec", denom: contractSpecID.Denom(), exp: true},
+		{name: "record spec", denom: recordSpecID.Denom(), exp: true},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			var act bool
+			testFunc := func() {
+				act = IsMetadataDenom(tc.denom)
+			}
+			s.Require().NotPanics(testFunc, "IsMetadataDenom(%q)", tc.denom)
+			s.Assert().Equal(tc.exp, act, "IsMetadataDenom(%q) result", tc.denom)
+		})
+	}
+}
+
 func (s *AddressTestSuite) TestMetadataAddressWithInvalidData() {
 	t := s.T()
 

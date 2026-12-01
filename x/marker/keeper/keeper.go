@@ -112,6 +112,9 @@ type Keeper struct {
 
 	// exchangeKeeper is an optional keeper for committing funds to exchange markets.
 	exchangeKeeper types.ExchangeKeeper
+
+	// feeDenom is the denom used to pay fees (should be the same as pioconfig.GetProvConfig().FeeDenom).
+	feeDenom string
 }
 
 // NewKeeper returns a marker keeper. It handles:
@@ -131,6 +134,7 @@ func NewKeeper(
 	ibcTransferServer types.IbcTransferMsgServer,
 	reqAttrBypassAddrs []sdk.AccAddress,
 	checker types.GroupChecker,
+	feeDenom string,
 ) Keeper {
 	addrCodec := types.MarkerAddrKeyCodec
 	pairAddrCodec := collections.PairKeyCodec(addrCodec, addrCodec)
@@ -153,6 +157,8 @@ func NewKeeper(
 		ibcTransferServer:     ibcTransferServer,
 		reqAttrBypassAddrs:    types.NewImmutableAccAddresses(reqAttrBypassAddrs),
 		groupChecker:          checker,
+		feeDenom:              feeDenom,
+
 		markers: collections.NewMap(
 			sb,
 			collections.NewPrefix(types.MarkerStoreKeyPrefix), // [0x02]
@@ -228,6 +234,26 @@ func (k Keeper) GetMarker(ctx sdk.Context, address sdk.AccAddress) (types.Marker
 	}
 	macc.AccessControl = nil
 	return macc, nil
+}
+
+// GetMarkerOrNil looks up a marker by a given address, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Anyone can create an account at any address (e.g. with a MsgSend or MsgCreateVestingAccount),
+// including a denom's marker address, so the existence of such an account must not be treated as fatal.
+func (k Keeper) GetMarkerOrNil(ctx sdk.Context, address sdk.AccAddress) types.MarkerAccountI {
+	marker, _ := k.authKeeper.GetAccount(ctx, address).(types.MarkerAccountI)
+	return marker
+}
+
+// GetMarkerByDenomOrNil looks up a marker by its denom, returning nil if there isn't one.
+// Unlike GetMarker, a non-marker account at the address is treated as "no marker" rather than an error.
+// Similarly, if there's an error getting the marker address from the denom, this returns nil.
+func (k Keeper) GetMarkerByDenomOrNil(ctx sdk.Context, denom string) types.MarkerAccountI {
+	addr, err := types.MarkerAddress(denom)
+	if err != nil {
+		return nil
+	}
+	return k.GetMarkerOrNil(ctx, addr)
 }
 
 // SetMarker persists the marker account and, if the marker has any access grants attached,

@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	vaulttypes "github.com/provlabs/vault/types"
@@ -16,6 +17,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	simapp "github.com/provenance-io/provenance/app"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	attrTypes "github.com/provenance-io/provenance/x/attribute/types"
 	markerkeeper "github.com/provenance-io/provenance/x/marker/keeper"
@@ -24,10 +26,12 @@ import (
 
 func TestSendRestrictionFn(t *testing.T) {
 	c := func(amt int64, denom string) sdk.Coin {
-		return sdk.NewInt64Coin(denom, amt)
+		return sdk.Coin{Denom: denom, Amount: sdkmath.NewInt(amt)}
 	}
 	cz := func(coins ...sdk.Coin) sdk.Coins {
-		return sdk.NewCoins(coins...)
+		rv := sdk.Coins(coins)
+		rv.Sort()
+		return rv
 	}
 
 	app := simapp.Setup(t)
@@ -176,6 +180,9 @@ func TestSendRestrictionFn(t *testing.T) {
 		testutil.FundAccount(types.WithBypass(ctx), app.BankKeeper, gMarker.GetAddress(), cz(c(5000, denomOther))),
 		"Adding funds to %s marker account", gDenom)
 
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
+	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
+
 	vpDenom := "vaultshares"
 	vpMarker := newMarkerAcc(vpDenom, coin, nil)
 	vpMarker.Supply = sdkmath.ZeroInt()
@@ -283,6 +290,104 @@ func TestSendRestrictionFn(t *testing.T) {
 			to:     addrFeeCollector,
 			amt:    cz(c(1, rDenomNoAttr)),
 			expErr: "cannot send restricted denom " + rDenomNoAttr + " to the fee collector",
+		},
+		{
+			name:   "nft to normal account",
+			from:   addrOther,
+			to:     addrOther2,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "",
+		},
+		{
+			name:   "nft to fee collector from normal account",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector",
+		},
+		{
+			name:   "nft and fee denom to fee collector from normal account",
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector",
+		},
+		{
+			name: "nft to fee collector from normal account with transfer agent",
+			// include a transfer agent just to make sure that doesn't bypass anything.
+			ctx:    ctxP(types.WithTransferAgents(ctx, addrWithTransfer)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector",
+		},
+		{
+			name: "nft to fee collector from normal account with feegrant in use",
+			// The PostHandler pays fees with this when a feegrant is used.
+			ctx:    ctxP(internalsdk.WithFeeGrantInUse(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector",
+		},
+		{
+			name:   "fee denom to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(10, feeDenom)),
+			expErr: "",
+		},
+		{
+			name: "ctx with bypass, going to fee collector, invalid denom",
+			ctx:  ctxP(types.WithBypass(ctx)),
+			from: addrOther,
+			to:   addrFeeCollector,
+			amt:  cz(c(10, strings.Repeat("p", 200))),
+		},
+		{
+			name: "invalid denom",
+			from: addrOther,
+			to:   addrOther2,
+			amt:  cz(c(10, strings.Repeat("p", 200))),
+		},
+		{
+			name:   "nft to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
+		},
+		{
+			name:   "nft and fee denom to fee collector with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom), c(10, feeDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
+		},
+		{
+			name:   "nft to fee collector from marker module account",
+			from:   app.MarkerKeeper.GetMarkerModuleAddr(),
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
+		},
+		{
+			name:   "nft to fee collector from ibc transfer module account",
+			from:   app.MarkerKeeper.GetIbcTransferModuleAddr(),
+			to:     addrFeeCollector,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "cannot send nft " + nftDenom + " to the fee collector account",
+		},
+		{
+			name:   "nft to normal account with bypass",
+			ctx:    ctxP(types.WithBypass(ctx)),
+			from:   addrOther,
+			to:     addrOther2,
+			amt:    cz(c(1, nftDenom)),
+			expErr: "",
 		},
 		{
 			name:   "addr has transfer, denom without attrs",
@@ -841,11 +946,91 @@ func TestSendRestrictionFn(t *testing.T) {
 			if tc.attrKeeper != nil {
 				kpr = kpr.WithAttrKeeper(tc.attrKeeper.WithParent(app.AttributeKeeper))
 			}
-			newTo, err := kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			var newTo sdk.AccAddress
+			var err error
+			testFunc := func() {
+				newTo, err = kpr.SendRestrictionFn(tCtx, tc.from, tc.to, tc.amt)
+			}
+			require.NotPanics(t, testFunc, "SendRestrictionFn")
 			if len(tc.expErr) > 0 {
 				assert.EqualError(t, err, tc.expErr, "SendRestrictionFn error")
 			} else {
 				assert.NoError(t, err, "SendRestrictionFn error")
+				assert.Equal(t, tc.to, newTo, "SendRestrictionFn returned address")
+			}
+		})
+	}
+}
+
+func TestSendRestrictionFnSquattedMarkerAddr(t *testing.T) {
+	// Anyone can create a (non-marker) account at a denom's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not cause the send restriction to block sends of that denom.
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+
+	addr1 := sdk.AccAddress("addr1_______________")
+	addr2 := sdk.AccAddress("addr2_______________")
+	addrFeeCollector := app.MarkerKeeper.GetFeeCollectorAddr()
+	addrMarkerModule := app.MarkerKeeper.GetMarkerModuleAddr()
+
+	squatDenom := "squatteddenom"
+	nftDenom := "nft/scope1qpz0e5p8py55wa9mhckh3qg5qsasjwvmh2" // A metadata scope's value owner denom.
+	for _, denom := range []string{squatDenom, nftDenom} {
+		addr, err := types.MarkerAddress(denom)
+		require.NoError(t, err, "MarkerAddress(%q)", denom)
+		app.AccountKeeper.SetAccount(ctx, app.AccountKeeper.NewAccountWithAddress(ctx, addr))
+		_, err = app.MarkerKeeper.GetMarker(ctx, addr)
+		require.Error(t, err, "GetMarker(%q) after planting a non-marker account", denom)
+	}
+
+	tests := []struct {
+		name string
+		ctx  sdk.Context
+		from sdk.AccAddress
+		to   sdk.AccAddress
+		amt  sdk.Coins
+	}{
+		{
+			name: "squatted denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
+		},
+		{
+			name: "squatted nft denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(nftDenom, 1)),
+		},
+		{
+			name: "squatted denoms with another denom",
+			ctx:  ctx,
+			from: addr1,
+			to:   addr2,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1), sdk.NewInt64Coin(nftDenom, 1), sdk.NewInt64Coin("otherdenom", 1)),
+		},
+		{
+			name: "squatted denom to fee collector with bypass",
+			ctx:  types.WithBypass(ctx),
+			from: addr1,
+			to:   addrFeeCollector,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
+		},
+		{
+			name: "squatted denom from marker module to fee collector",
+			ctx:  ctx,
+			from: addrMarkerModule,
+			to:   addrFeeCollector,
+			amt:  sdk.NewCoins(sdk.NewInt64Coin(squatDenom, 1)),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			newTo, err := app.MarkerKeeper.SendRestrictionFn(tc.ctx, tc.from, tc.to, tc.amt)
+			if assert.NoError(t, err, "SendRestrictionFn error") {
 				assert.Equal(t, tc.to, newTo, "SendRestrictionFn returned address")
 			}
 		})
