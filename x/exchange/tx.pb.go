@@ -458,7 +458,7 @@ type MsgFillBidsRequest struct {
 	// total_assets are the things that the seller wishes to sell.
 	// It must be the sum of all bid order assets.
 	TotalAssets github_com_cosmos_cosmos_sdk_types.Coins `protobuf:"bytes,3,rep,name=total_assets,json=totalAssets,proto3,castrepeated=github.com/cosmos/cosmos-sdk/types.Coins" json:"total_assets"`
-	// bid_order_ids are the ids of the bid orders that you are trying to fill.
+	// bid_order_ids are the ids of the bid orders that you are trying to fill (up to 250).
 	// All ids must be for bid orders, and must be in the same market as the market_id.
 	BidOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=bid_order_ids,json=bidOrderIds,proto3" json:"bid_order_ids,omitempty"`
 	// seller_settlement_flat_fee is the flat fee for sellers that will be charged for this settlement.
@@ -589,7 +589,7 @@ type MsgFillAsksRequest struct {
 	// total_price is the total amount being spent on some assets.
 	// It must be the sum of all ask order prices.
 	TotalPrice types.Coin `protobuf:"bytes,3,opt,name=total_price,json=totalPrice,proto3" json:"total_price"`
-	// ask_order_ids are the ids of the ask orders that you are trying to fill.
+	// ask_order_ids are the ids of the ask orders that you are trying to fill (up to 250).
 	// All ids must be for ask orders, and must be in the same market as the market_id.
 	AskOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=ask_order_ids,json=askOrderIds,proto3" json:"ask_order_ids,omitempty"`
 	// buyer_settlement_fees are the fees (both flat and proportional) that the buyer will pay (in addition to the price)
@@ -717,9 +717,9 @@ type MsgMarketSettleRequest struct {
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
 	// market_id is the numerical identifier of the market requesting this settlement.
 	MarketId uint32 `protobuf:"varint,2,opt,name=market_id,json=marketId,proto3" json:"market_id,omitempty"`
-	// ask_order_ids are the ask orders being filled.
+	// ask_order_ids are the ask orders being filled (250 max).
 	AskOrderIds []uint64 `protobuf:"varint,3,rep,packed,name=ask_order_ids,json=askOrderIds,proto3" json:"ask_order_ids,omitempty"`
-	// bid_order_ids are the bid orders being filled.
+	// bid_order_ids are the bid orders being filled (250 max).
 	BidOrderIds []uint64 `protobuf:"varint,4,rep,packed,name=bid_order_ids,json=bidOrderIds,proto3" json:"bid_order_ids,omitempty"`
 	// expect_partial is whether to expect an order to only be partially filled. Set to true to indicate that either
 	// the last ask order, or last bid order will be partially filled by this settlement. Set to false to indicate
@@ -2073,11 +2073,11 @@ type MsgMarketManagePermissionsRequest struct {
 	Admin string `protobuf:"bytes,1,opt,name=admin,proto3" json:"admin,omitempty"`
 	// market_id is the numerical identifier of the market to manage permissions for.
 	MarketId uint32 `protobuf:"varint,2,opt,name=market_id,json=marketId,proto3" json:"market_id,omitempty"`
-	// revoke_all are addresses that should have all their permissions revoked.
+	// revoke_all are addresses that should have all their permissions revoked (100 entries max).
 	RevokeAll []string `protobuf:"bytes,3,rep,name=revoke_all,json=revokeAll,proto3" json:"revoke_all,omitempty"`
-	// to_revoke are the specific permissions to remove for addresses.
+	// to_revoke are the specific permissions to remove for addresses (100 entries max).
 	ToRevoke []AccessGrant `protobuf:"bytes,4,rep,name=to_revoke,json=toRevoke,proto3" json:"to_revoke"`
-	// to_grant are the permissions to grant to addresses.
+	// to_grant are the permissions to grant to addresses (100 entries max).
 	ToGrant []AccessGrant `protobuf:"bytes,5,rep,name=to_grant,json=toGrant,proto3" json:"to_grant"`
 }
 
@@ -2193,14 +2193,17 @@ type MsgMarketManageReqAttrsRequest struct {
 	// market_id is the numerical identifier of the market to update required attributes for.
 	MarketId uint32 `protobuf:"varint,2,opt,name=market_id,json=marketId,proto3" json:"market_id,omitempty"`
 	// create_ask_to_add are the attributes that should now also be required to create an ask order.
+	// Markets are limited to 25 create-ask required attributes.
 	CreateAskToAdd []string `protobuf:"bytes,3,rep,name=create_ask_to_add,json=createAskToAdd,proto3" json:"create_ask_to_add,omitempty"`
 	// create_ask_to_remove are the attributes that should no longer be required to create an ask order.
 	CreateAskToRemove []string `protobuf:"bytes,4,rep,name=create_ask_to_remove,json=createAskToRemove,proto3" json:"create_ask_to_remove,omitempty"`
 	// create_bid_to_add are the attributes that should now also be required to create a bid order.
+	// Markets are limited to 25 create-bid required attributes.
 	CreateBidToAdd []string `protobuf:"bytes,5,rep,name=create_bid_to_add,json=createBidToAdd,proto3" json:"create_bid_to_add,omitempty"`
 	// create_bid_to_remove are the attributes that should no longer be required to create a bid order.
 	CreateBidToRemove []string `protobuf:"bytes,6,rep,name=create_bid_to_remove,json=createBidToRemove,proto3" json:"create_bid_to_remove,omitempty"`
 	// create_commitment_to_add are the attributes that should now also be required to create a commitment.
+	// Markets are limited to 25 create-commitment required attributes.
 	CreateCommitmentToAdd []string `protobuf:"bytes,7,rep,name=create_commitment_to_add,json=createCommitmentToAdd,proto3" json:"create_commitment_to_add,omitempty"`
 	// create_commitment_to_remove are the attributes that should no longer be required to create a commitment.
 	CreateCommitmentToRemove []string `protobuf:"bytes,8,rep,name=create_commitment_to_remove,json=createCommitmentToRemove,proto3" json:"create_commitment_to_remove,omitempty"`

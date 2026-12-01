@@ -83,10 +83,13 @@ type queryTestCase[R any, S any] struct {
 // R is the request message type. S is the response message type.
 func runQueryTestCase[R any, S any](s *TestSuite, td queryTestDef[R, S], tc queryTestCase[R, S]) {
 	origCtx := s.ctx
+	origAccKeeper := s.accKeeper
 	defer func() {
 		s.ctx = origCtx
+		s.accKeeper = origAccKeeper
 	}()
 	s.ctx, _ = s.ctx.CacheContext()
+	s.accKeeper = nil
 
 	if tc.setup != nil {
 		tc.setup()

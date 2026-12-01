@@ -565,34 +565,61 @@ func (m MsgMarketManagePermissionsRequest) ValidateBasic() error {
 	}
 
 	if m.HasUpdates() {
-		for _, addrStr := range m.RevokeAll {
-			if _, err := sdk.AccAddressFromBech32(addrStr); err != nil {
-				errs = append(errs, fmt.Errorf("invalid revoke-all address %q: %w", addrStr, err))
+		revokeAllAddrs := make(map[string]struct{})
+		revokeAllDups := make(map[string]struct{})
+		if len(m.RevokeAll) > MaxAccessGrants {
+			errs = append(errs, fmt.Errorf("too many revoke-all addresses (max is %d, but found %d)", MaxAccessGrants, len(m.RevokeAll)))
+		} else {
+			for _, addrStr := range m.RevokeAll {
+				if _, found := revokeAllDups[addrStr]; found {
+					continue
+				}
+				if _, found := revokeAllAddrs[addrStr]; found {
+					errs = append(errs, fmt.Errorf("duplicate revoke-all address found: %q", addrStr))
+					revokeAllDups[addrStr] = struct{}{}
+					continue
+				}
+				revokeAllAddrs[addrStr] = struct{}{}
+				if _, err := sdk.AccAddressFromBech32(addrStr); err != nil {
+					errs = append(errs, fmt.Errorf("invalid revoke-all address %q: %w", addrStr, err))
+				}
 			}
 		}
 
-		if err := ValidateAccessGrantsField("to-revoke", m.ToRevoke); err != nil {
+		toRevokeOK := false
+		if len(m.ToRevoke) > MaxAccessGrants {
+			errs = append(errs, fmt.Errorf("too many to-revoke access grant entries (max is %d, but found %d)", MaxAccessGrants, len(m.ToRevoke)))
+		} else if err := ValidateAccessGrantsField("to-revoke", m.ToRevoke); err != nil {
 			errs = append(errs, err)
+		} else {
+			toRevokeOK = true
 		}
 
 		toRevokeByAddr := make(map[string]AccessGrant, len(m.ToRevoke))
 		for _, ag := range m.ToRevoke {
-			if ContainsString(m.RevokeAll, ag.Address) {
+			if _, found := revokeAllAddrs[ag.Address]; found {
 				errs = append(errs, fmt.Errorf("address %s appears in both the revoke-all and to-revoke fields", ag.Address))
 			}
 			toRevokeByAddr[ag.Address] = ag
 		}
 
-		if err := ValidateAccessGrantsField("to-grant", m.ToGrant); err != nil {
+		toGrantOK := false
+		if len(m.ToGrant) > MaxAccessGrants {
+			errs = append(errs, fmt.Errorf("too many to-grant access grant entries (max is %d, but found %d)", MaxAccessGrants, len(m.ToGrant)))
+		} else if err := ValidateAccessGrantsField("to-grant", m.ToGrant); err != nil {
 			errs = append(errs, err)
+		} else {
+			toGrantOK = true
 		}
 
-		for _, ag := range m.ToGrant {
-			toRev, ok := toRevokeByAddr[ag.Address]
-			if ok {
-				for _, perm := range ag.Permissions {
-					if toRev.Contains(perm) {
-						errs = append(errs, fmt.Errorf("address %s has both revoke and grant %q", ag.Address, perm.SimpleString()))
+		if toRevokeOK && toGrantOK {
+			for _, ag := range m.ToGrant {
+				toRev, ok := toRevokeByAddr[ag.Address]
+				if ok {
+					for _, perm := range ag.Permissions {
+						if toRev.Contains(perm) {
+							errs = append(errs, fmt.Errorf("address %s has both revoke and grant %q", ag.Address, perm.SimpleString()))
+						}
 					}
 				}
 			}

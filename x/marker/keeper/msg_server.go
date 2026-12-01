@@ -39,6 +39,11 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
+	// Cancelled and destroyed markers are on their way out. A grant from a destroyed marker would be left behind
+	// when the marker is removed, since the marker's grants were already revoked during deletion.
+	if m.GetStatus() == types.StatusCancelled || m.GetStatus() == types.StatusDestroyed {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from %s marker %s", m.GetStatus(), msg.Denom)
+	}
 	admin, err := sdk.AccAddressFromBech32(msg.Administrator)
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
@@ -52,6 +57,10 @@ func (k msgServer) GrantAllowance(goCtx context.Context, msg *types.MsgGrantAllo
 	}
 	if k.isVaultPrincipalMarker(ctx, m) {
 		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from vault principal marker account %s (%s)",
+			m.GetAddress().String(), msg.Denom)
+	}
+	if grantee.Equals(m.GetAddress()) {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("cannot grant a fee allowance from marker account %s (%s) to itself",
 			m.GetAddress().String(), msg.Denom)
 	}
 	allowance, err := msg.GetFeeAllowanceI()
@@ -940,8 +949,9 @@ func (k msgServer) RevokeGrantAllowance(goCtx context.Context, msg *types.MsgRev
 	if err != nil {
 		return nil, sdkerrors.ErrInvalidRequest.Wrap(err.Error())
 	}
-	if m.GetStatus() != types.StatusActive {
-		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active", msg.Denom)
+	// Cancelled markers are allowed so that allowances can be revoked before deleting the marker.
+	if m.GetStatus() != types.StatusActive && m.GetStatus() != types.StatusCancelled {
+		return nil, sdkerrors.ErrInvalidRequest.Wrapf("marker %s is not active or cancelled", msg.Denom)
 	}
 	markerAddr := m.GetAddress()
 

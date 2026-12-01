@@ -6686,6 +6686,107 @@ func (s *TestSuite) TestKeeper_UpdateReqAttrs() {
 			expBid: []string{"one.bid", "*.other", "five.bid"},
 			expCom: []string{"one.com", "*.other", "six.com"},
 		},
+
+		// max number of required attributes.
+		{
+			name: "add to reach max of each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 20))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 20))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 20))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                 "admin_addr_str",
+				MarketId:              8,
+				CreateAskToAdd:        numberedReqAttrs("ask", 25)[20:],
+				CreateBidToAdd:        numberedReqAttrs("bid", 25)[20:],
+				CreateCommitmentToAdd: numberedReqAttrs("com", 25)[20:],
+			},
+			expAsk: numberedReqAttrs("ask", 25),
+			expBid: numberedReqAttrs("bid", 25),
+			expCom: numberedReqAttrs("com", 25),
+		},
+		{
+			name: "at max: remove one and add one to each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 25))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 25))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 25))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                    "admin_addr_str",
+				MarketId:                 8,
+				CreateAskToAdd:           []string{"new.ask"},
+				CreateAskToRemove:        []string{"ask0.attr"},
+				CreateBidToAdd:           []string{"new.bid"},
+				CreateBidToRemove:        []string{"bid0.attr"},
+				CreateCommitmentToAdd:    []string{"new.com"},
+				CreateCommitmentToRemove: []string{"com0.attr"},
+			},
+			expAsk: append(numberedReqAttrs("ask", 25)[1:], "new.ask"),
+			expBid: append(numberedReqAttrs("bid", 25)[1:], "new.bid"),
+			expCom: append(numberedReqAttrs("com", 25)[1:], "new.com"),
+		},
+		{
+			name: "too many create-ask: 20 existing, 6 added",
+			setup: func() {
+				keeper.SetReqAttrsAsk(s.getStore(), 8, numberedReqAttrs("ask", 20))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:          "admin_addr_str",
+				MarketId:       8,
+				CreateAskToAdd: numberedReqAttrs("ask", 26)[20:],
+			},
+			expErr: "too many create-ask required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many create-bid: 25 existing, 1 added",
+			setup: func() {
+				keeper.SetReqAttrsBid(s.getStore(), 8, numberedReqAttrs("bid", 25))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:          "admin_addr_str",
+				MarketId:       8,
+				CreateBidToAdd: []string{"new.bid"},
+			},
+			expErr: "too many create-bid required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many create-commitment: 24 existing, remove 1, add 3",
+			setup: func() {
+				keeper.SetReqAttrsCommitment(s.getStore(), 8, numberedReqAttrs("com", 24))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                    "admin_addr_str",
+				MarketId:                 8,
+				CreateCommitmentToAdd:    []string{"new1.com", "new2.com", "new3.com"},
+				CreateCommitmentToRemove: []string{"com0.attr"},
+			},
+			expErr: "too many create-commitment required attributes (max 25, but found 26)",
+		},
+		{
+			name: "too many of each",
+			setup: func() {
+				store := s.getStore()
+				keeper.SetReqAttrsAsk(store, 8, numberedReqAttrs("ask", 25))
+				keeper.SetReqAttrsBid(store, 8, numberedReqAttrs("bid", 24))
+				keeper.SetReqAttrsCommitment(store, 8, numberedReqAttrs("com", 23))
+			},
+			msg: &exchange.MsgMarketManageReqAttrsRequest{
+				Admin:                 "admin_addr_str",
+				MarketId:              8,
+				CreateAskToAdd:        []string{"new.ask"},
+				CreateBidToAdd:        []string{"new1.bid", "new2.bid", "new3.bid"},
+				CreateCommitmentToAdd: []string{"new1.com", "new2.com", "new3.com", "new4.com", "new5.com"},
+			},
+			expErr: s.joinErrs(
+				"too many create-ask required attributes (max 25, but found 26)",
+				"too many create-bid required attributes (max 25, but found 27)",
+				"too many create-commitment required attributes (max 25, but found 28)",
+			),
+		},
 	}
 
 	for _, tc := range tests {
@@ -6725,6 +6826,39 @@ func (s *TestSuite) TestKeeper_UpdateReqAttrs() {
 			s.Assert().Equal(tc.expCom, reqAttrCom, "create-commitment req attrs after UpdateReqAttrs")
 		})
 	}
+}
+
+func (s *TestSuite) TestKeeper_UpdateReqAttrs_TooManyLeavesStateUnchanged() {
+	s.clearExchangeState()
+	existing := numberedReqAttrs("ask", 25)
+	keeper.SetReqAttrsAsk(s.getStore(), 9, existing)
+
+	msg := &exchange.MsgMarketManageReqAttrsRequest{
+		Admin:          "admin_addr_str",
+		MarketId:       9,
+		CreateAskToAdd: []string{"new.ask"},
+	}
+	em := sdk.NewEventManager()
+	ctx := s.ctx.WithEventManager(em)
+	var err error
+	testFunc := func() {
+		err = s.k.UpdateReqAttrs(ctx, msg)
+	}
+	s.Require().NotPanics(testFunc, "UpdateReqAttrs")
+	s.Assert().EqualError(err, "too many create-ask required attributes (max 25, but found 26)", "UpdateReqAttrs error")
+	s.Assert().Empty(em.Events(), "events emitted during UpdateReqAttrs")
+
+	actual := s.k.GetReqAttrsAsk(s.ctx, 9)
+	s.Assert().Equal(existing, actual, "create-ask req attrs after failed UpdateReqAttrs")
+}
+
+// numberedReqAttrs returns count distinct, valid, normalized required attributes that start with the given prefix.
+func numberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.attr", prefix, i)
+	}
+	return rv
 }
 
 func (s *TestSuite) TestKeeper_GetMarketAccount() {
@@ -7038,6 +7172,14 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			return acc
 		}
 	}
+	// newBaseAcc creates a non-market account at the address of the given market id.
+	newBaseAcc := func(marketID uint32, seq uint64) sdk.AccountI {
+		return &authtypes.BaseAccount{Address: exchange.GetMarketAddress(marketID).String(), AccountNumber: 7, Sequence: seq}
+	}
+	// newMarketAcc creates a market account for the given market id.
+	newMarketAcc := func(marketID uint32, seq uint64) sdk.AccountI {
+		return &exchange.MarketAccount{BaseAccount: newBaseAcc(marketID, seq).(*authtypes.BaseAccount), MarketId: marketID}
+	}
 
 	tests := []struct {
 		name           string
@@ -7047,7 +7189,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 		market         exchange.Market
 		expMarketID    uint32
 		expErr         string
-		expHasAccCall  bool
+		expGetAccCall  bool
 		expLastAutoID  uint32
 	}{
 		{
@@ -7066,11 +7208,39 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			),
 		},
 		{
-			name:          "market address already exists",
-			accKeeper:     NewMockAccountKeeper().WithHasAccountResult(exchange.GetMarketAddress(1), true),
+			name:          "market account already exists",
+			accKeeper:     NewMockAccountKeeper().WithGetAccountResult(exchange.GetMarketAddress(1), newMarketAcc(1, 0)),
 			market:        exchange.Market{MarketId: 1},
 			expErr:        "market id 1 account " + exchange.GetMarketAddress(1).String() + " already exists",
-			expHasAccCall: true,
+			expGetAccCall: true,
+		},
+		{
+			name:          "non-market account with a sequence already exists",
+			accKeeper:     NewMockAccountKeeper().WithGetAccountResult(exchange.GetMarketAddress(2), newBaseAcc(2, 1)),
+			market:        exchange.Market{MarketId: 2},
+			expErr:        "account at " + exchange.GetMarketAddress(2).String() + " is not a market account (should be market 2)",
+			expGetAccCall: true,
+		},
+		{
+			name:           "non-market account without a sequence already exists",
+			accKeeper:      NewMockAccountKeeper().WithGetAccountResult(exchange.GetMarketAddress(4), newBaseAcc(4, 0)),
+			newAccModifier: setAccNum(41),
+			market:         exchange.Market{MarketId: 4, MarketDetails: exchange.MarketDetails{Name: "Squatted Market"}},
+			expMarketID:    4,
+			expGetAccCall:  true,
+			expLastAutoID:  0,
+		},
+		{
+			name: "no market id, next one has a non-market account without a sequence",
+			setup: func() {
+				keeper.SetLastAutoMarketID(s.getStore(), 9)
+			},
+			accKeeper:      NewMockAccountKeeper().WithGetAccountResult(exchange.GetMarketAddress(10), newBaseAcc(10, 0)),
+			newAccModifier: setAccNum(101),
+			market:         exchange.Market{MarketDetails: exchange.MarketDetails{Name: "Next Squatted Market"}},
+			expMarketID:    10,
+			expGetAccCall:  true,
+			expLastAutoID:  10,
 		},
 		{
 			name:           "no market id, empty state",
@@ -7078,7 +7248,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			newAccModifier: setAccNum(88),
 			market:         exchange.Market{MarketDetails: exchange.MarketDetails{Name: "Empty Market"}},
 			expMarketID:    1,
-			expHasAccCall:  true,
+			expGetAccCall:  true,
 			expLastAutoID:  1,
 		},
 		{
@@ -7089,7 +7259,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			newAccModifier: setAccNum(123),
 			market:         exchange.Market{MarketDetails: exchange.MarketDetails{Name: "NAME", Description: "DESCRIPTION"}},
 			expMarketID:    56,
-			expHasAccCall:  true,
+			expGetAccCall:  true,
 			expLastAutoID:  56,
 		},
 		{
@@ -7100,7 +7270,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			newAccModifier: setAccNum(5),
 			market:         exchange.Market{MarketId: 78},
 			expMarketID:    78,
-			expHasAccCall:  true,
+			expGetAccCall:  true,
 			expLastAutoID:  22,
 		},
 		{
@@ -7111,7 +7281,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			newAccModifier: setAccNum(99),
 			market:         exchange.Market{MarketId: 5},
 			expMarketID:    5,
-			expHasAccCall:  true,
+			expGetAccCall:  true,
 			expLastAutoID:  18,
 		},
 		{
@@ -7153,7 +7323,7 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 				ReqAttrCreateCommitment:  []string{"*.com.whatever"},
 			},
 			expMarketID:   3,
-			expHasAccCall: true,
+			expGetAccCall: true,
 			expLastAutoID: 0,
 		},
 	}
@@ -7173,12 +7343,12 @@ func (s *TestSuite) TestKeeper_CreateMarket() {
 			origMarket := s.copyMarket(tc.market)
 			var expEvents sdk.Events
 			var expCalls AccountCalls
-			if tc.expHasAccCall {
+			if tc.expGetAccCall {
 				id := tc.expMarketID
 				if id == 0 {
 					id = tc.market.MarketId
 				}
-				expCalls.HasAccount = append(expCalls.HasAccount, exchange.GetMarketAddress(id))
+				expCalls.GetAccount = append(expCalls.GetAccount, exchange.GetMarketAddress(id))
 			}
 			if tc.newAccModifier != nil {
 				marketAddr := exchange.GetMarketAddress(tc.expMarketID)

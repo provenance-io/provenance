@@ -2,6 +2,7 @@ package exchange_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1123,6 +1124,69 @@ func TestMsgMarketCommitmentSettleRequest_ValidateBasic(t *testing.T) {
 				Outputs:  []AccountAmount{goodAA("output0", "25cherry"), goodAA("output1", "23cherry")},
 			},
 			expErrAlways: []string{"input total \"49cherry\" does not equal output total \"48cherry\""},
+		},
+		{
+			name: "many inputs of the same denom: totals equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 300)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(1, "cherry")}
+					}
+					return rv
+				}(),
+				Outputs: []AccountAmount{
+					goodAA("output0", "100cherry"),
+					goodAA("output1", "150cherry"),
+					goodAA("output2", "50cherry"),
+				},
+			},
+		},
+		{
+			name: "many inputs with different denoms: totals equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 500)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(2, fmt.Sprintf("denom%03d", 499-i))}
+					}
+					return rv
+				}(),
+				Outputs: func() []AccountAmount {
+					amt := make(sdk.Coins, 500)
+					for i := range amt {
+						amt[i] = coin(2, fmt.Sprintf("denom%03d", i))
+					}
+					return []AccountAmount{{Account: toAccAddr("output0"), Amount: amt}}
+				}(),
+			},
+		},
+		{
+			name: "many inputs with different denoms: totals not equal",
+			msg: MsgMarketCommitmentSettleRequest{
+				Admin:    toAccAddr("admin"),
+				MarketId: 1,
+				Inputs: func() []AccountAmount {
+					rv := make([]AccountAmount, 500)
+					for i := range rv {
+						rv[i] = AccountAmount{Account: toAccAddr(fmt.Sprintf("input%03d", i)), Amount: coins(2, fmt.Sprintf("denom%03d", 499-i))}
+					}
+					return rv
+				}(),
+				Outputs: func() []AccountAmount {
+					amt := make(sdk.Coins, 500)
+					for i := range amt {
+						amt[i] = coin(2, fmt.Sprintf("denom%03d", i))
+					}
+					amt[250] = coin(3, amt[250].Denom)
+					return []AccountAmount{{Account: toAccAddr("output0"), Amount: amt}}
+				}(),
+			},
+			expErrAlways: []string{"does not equal output total", "3denom250"},
 		},
 		{
 			name: "bad fees",
@@ -2350,6 +2414,104 @@ func TestMsgMarketManagePermissionsRequest_ValidateBasic(t *testing.T) {
 				`invalid to-grant access grant: invalid address "bad-grant-addr"`,
 			},
 		},
+		{
+			name: "max entries in each list",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants),
+				ToRevoke:  numberedGrants("toRevoke", MaxAccessGrants, Permission_settle),
+				ToGrant:   numberedGrants("toGrant", MaxAccessGrants, Permission_cancel),
+			},
+			expErr: nil,
+		},
+		{
+			name: "too many revoke-all",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants+1),
+			},
+			expErr: []string{"too many revoke-all addresses (max is 100, but found 101)"},
+		},
+		{
+			name: "too many to-revoke",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: numberedGrants("toRevoke", MaxAccessGrants+1, Permission_settle),
+			},
+			expErr: []string{"too many to-revoke access grant entries (max is 100, but found 101)"},
+		},
+		{
+			name: "too many to-grant",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToGrant:  numberedGrants("toGrant", MaxAccessGrants+1, Permission_cancel),
+			},
+			expErr: []string{"too many to-grant access grant entries (max is 100, but found 101)"},
+		},
+		{
+			name: "too many in each list along with other errors",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     "bad1admin",
+				MarketId:  0,
+				RevokeAll: numberedAddrs("revokeAll", MaxAccessGrants+1),
+				ToRevoke:  numberedGrants("toRevoke", MaxAccessGrants+2, Permission_settle),
+				ToGrant:   numberedGrants("toGrant", MaxAccessGrants+3, Permission_cancel),
+			},
+			expErr: []string{
+				`invalid administrator "bad1admin"`,
+				"invalid market id",
+				"too many revoke-all addresses (max is 100, but found 101)",
+				"too many to-revoke access grant entries (max is 100, but found 102)",
+				"too many to-grant access grant entries (max is 100, but found 103)",
+			},
+		},
+		{
+			name: "duplicate revoke-all address",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{goodAddr1, goodAddr2, goodAddr1},
+			},
+			expErr: []string{`duplicate revoke-all address found: "` + goodAddr1 + `"`},
+		},
+		{
+			name: "address in both revoke-all and to-revoke: lots of entries",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: append(numberedAddrs("revokeAll", 20), goodAddr1),
+				ToRevoke:  append(numberedGrants("toRevoke", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_cancel}}),
+			},
+			expErr: []string{"address " + goodAddr1 + " appears in both the revoke-all and to-revoke fields"},
+		},
+		{
+			name: "invalid address in both revoke-all and to-revoke",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{"bad1addr"},
+				ToRevoke:  []AccessGrant{{Address: "bad1addr", Permissions: []Permission{Permission_cancel}}},
+			},
+			expErr: []string{
+				`invalid revoke-all address "bad1addr"`,
+				`invalid to-revoke access grant: invalid address "bad1addr"`,
+				"address bad1addr appears in both the revoke-all and to-revoke fields",
+			},
+		},
+		{
+			name: "revoke and grant the same permission: lots of entries",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: append(numberedGrants("toRevoke", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+				ToGrant:  append(numberedGrants("toGrant", 20, Permission_settle), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+			},
+			expErr: []string{"address " + goodAddr1 + " has both revoke and grant \"withdraw\""},
+		},
 	}
 
 	for _, tc := range tests {
@@ -2357,6 +2519,138 @@ func TestMsgMarketManagePermissionsRequest_ValidateBasic(t *testing.T) {
 			testValidateBasic(t, &tc.msg, tc.expErr)
 		})
 	}
+}
+
+// TestMsgMarketManagePermissionsRequest_ValidateBasic_ExactErrors has cases where it matters
+// that some errors are NOT returned, so the entire error string is checked.
+func TestMsgMarketManagePermissionsRequest_ValidateBasic_ExactErrors(t *testing.T) {
+	goodAdminAddr := sdk.AccAddress("goodAdminAddr_______").String()
+	goodAddr1 := sdk.AccAddress("goodAddr1___________").String()
+	goodAddr2 := sdk.AccAddress("goodAddr2___________").String()
+
+	tests := []struct {
+		name   string
+		msg    MsgMarketManagePermissionsRequest
+		expErr string
+	}{
+		{
+			name: "same address in revoke-all three times: one error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{goodAddr1, goodAddr2, goodAddr1, goodAddr1},
+			},
+			expErr: `duplicate revoke-all address found: "` + goodAddr1 + `"`,
+		},
+		{
+			name: "same invalid address in revoke-all three times: one invalid and one duplicate error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: []string{"bad1addr", "bad1addr", "bad1addr"},
+			},
+			expErr: strings.Join([]string{
+				`invalid revoke-all address "bad1addr": ` + bech32Err + "invalid separator index 3",
+				`duplicate revoke-all address found: "bad1addr"`,
+			}, "\n"),
+		},
+		{
+			name: "too many revoke-all with an address also in to-revoke: no overlap error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:     goodAdminAddr,
+				MarketId:  1,
+				RevokeAll: append(numberedAddrs("revokeAll", MaxAccessGrants), goodAddr1),
+				ToRevoke:  []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_cancel}}},
+			},
+			expErr: "too many revoke-all addresses (max is 100, but found 101)",
+		},
+		{
+			name: "too many to-revoke with a conflicting grant: no revoke and grant error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: append(numberedGrants("toRevoke", MaxAccessGrants), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+				ToGrant:  []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}},
+			},
+			expErr: "too many to-revoke access grant entries (max is 100, but found 101)",
+		},
+		{
+			name: "too many to-grant with a conflicting revoke: no revoke and grant error",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: []AccessGrant{{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}},
+				ToGrant:  append(numberedGrants("toGrant", MaxAccessGrants), AccessGrant{Address: goodAddr1, Permissions: []Permission{Permission_withdraw}}),
+			},
+			expErr: "too many to-grant access grant entries (max is 100, but found 101)",
+		},
+		{
+			name: "same address in to-revoke and to-grant with lots of repeated permissions",
+			msg: MsgMarketManagePermissionsRequest{
+				Admin:    goodAdminAddr,
+				MarketId: 1,
+				ToRevoke: []AccessGrant{{Address: goodAddr1, Permissions: slices.Repeat([]Permission{Permission_settle}, 50_000)}},
+				ToGrant:  []AccessGrant{{Address: goodAddr1, Permissions: slices.Repeat([]Permission{Permission_settle}, 50_000)}},
+			},
+			expErr: strings.Join([]string{
+				"invalid to-revoke access grant: settle appears multiple times for " + goodAddr1,
+				"invalid to-grant access grant: settle appears multiple times for " + goodAddr1,
+			}, "\n"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var err error
+			testFunc := func() {
+				err = tc.msg.ValidateBasic()
+			}
+			require.NotPanics(t, testFunc, "ValidateBasic")
+			assertions.AssertErrorValue(t, err, tc.expErr, "ValidateBasic error")
+		})
+	}
+}
+
+// numberedCoins returns count valid coins, each with a distinct denom that starts with the given prefix.
+func numberedCoins(prefix string, count int) []sdk.Coin {
+	rv := make([]sdk.Coin, count)
+	for i := range rv {
+		rv[i] = sdk.NewInt64Coin(fmt.Sprintf("%s%d", prefix, i), int64(i+1))
+	}
+	return rv
+}
+
+// numberedSellerRatios returns count valid fee ratios, each with a distinct denom that starts with
+// the given prefix, and with the price and fee having the same denom (as required for seller ratios).
+func numberedSellerRatios(prefix string, count int) []FeeRatio {
+	rv := make([]FeeRatio, count)
+	for i, c := range numberedCoins(prefix, count) {
+		rv[i] = FeeRatio{Price: c.AddAmount(sdkmath.NewInt(100)), Fee: c}
+	}
+	return rv
+}
+
+// numberedAddrs returns count distinct bech32 addresses that start with the given prefix.
+func numberedAddrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = sdk.AccAddress(fmt.Sprintf("%s_%04d", prefix, i)).String()
+	}
+	return rv
+}
+
+// numberedGrants returns count access grants, each for a distinct address and with the provided permissions.
+// If no permissions are provided, Permission_settle is used.
+func numberedGrants(prefix string, count int, perms ...Permission) []AccessGrant {
+	if len(perms) == 0 {
+		perms = []Permission{Permission_settle}
+	}
+	addrs := numberedAddrs(prefix, count)
+	rv := make([]AccessGrant, count)
+	for i, addr := range addrs {
+		rv[i] = AccessGrant{Address: addr, Permissions: perms}
+	}
+	return rv
 }
 
 func TestMsgMarketManagePermissionsRequest_HasUpdates(t *testing.T) {
@@ -2587,15 +2881,67 @@ func TestMsgMarketManageReqAttrsRequest_ValidateBasic(t *testing.T) {
 				CreateCommitmentToAdd:    []string{"bad-com-attr", "dup-com"},
 				CreateCommitmentToRemove: []string{"dup-com"},
 			},
+			// The add/remove overlap isn't checked when there's another problem with that field.
 			expErr: []string{
 				"invalid administrator",
 				"invalid market id",
 				"invalid create-ask to add required attribute \"bad-ask-attr\"",
-				"cannot add and remove the same create-ask required attributes \"dup-ask\"",
 				"invalid create-bid to add required attribute \"bad-bid-attr\"",
-				"cannot add and remove the same create-bid required attributes \"dup-bid\"",
 				"invalid create-commitment to add required attribute \"bad-com-attr\"",
+			},
+		},
+		{
+			name: "multiple errors: overlaps",
+			msg: MsgMarketManageReqAttrsRequest{
+				Admin:                    "not1valid",
+				MarketId:                 0,
+				CreateAskToAdd:           []string{"good.ask.attr", "dup-ask"},
+				CreateAskToRemove:        []string{"dup-ask"},
+				CreateBidToAdd:           []string{"good.bid.attr", "dup-bid"},
+				CreateBidToRemove:        []string{"dup-bid"},
+				CreateCommitmentToAdd:    []string{"good.com.attr", "dup-com"},
+				CreateCommitmentToRemove: []string{"dup-com"},
+			},
+			expErr: []string{
+				"invalid administrator",
+				"invalid market id",
+				"cannot add and remove the same create-ask required attributes \"dup-ask\"",
+				"cannot add and remove the same create-bid required attributes \"dup-bid\"",
 				"cannot add and remove the same create-commitment required attributes \"dup-com\"",
+			},
+		},
+		{
+			name: "max in every list",
+			msg: MsgMarketManageReqAttrsRequest{
+				Admin:                    goodAdmin,
+				MarketId:                 1,
+				CreateAskToAdd:           NumberedReqAttrs("add-ask", MaxReqAttrs),
+				CreateAskToRemove:        NumberedReqAttrs("rem-ask", MaxReqAttrs),
+				CreateBidToAdd:           NumberedReqAttrs("add-bid", MaxReqAttrs),
+				CreateBidToRemove:        NumberedReqAttrs("rem-bid", MaxReqAttrs),
+				CreateCommitmentToAdd:    NumberedReqAttrs("add-com", MaxReqAttrs),
+				CreateCommitmentToRemove: NumberedReqAttrs("rem-com", MaxReqAttrs),
+			},
+		},
+		{
+			name: "too many in every list",
+			msg: MsgMarketManageReqAttrsRequest{
+				Admin:                    goodAdmin,
+				MarketId:                 1,
+				CreateAskToAdd:           NumberedReqAttrs("add-ask", MaxReqAttrs+1),
+				CreateAskToRemove:        NumberedReqAttrs("rem-ask", MaxReqAttrs+2),
+				CreateBidToAdd:           NumberedReqAttrs("add-bid", MaxReqAttrs+3),
+				CreateBidToRemove:        NumberedReqAttrs("rem-bid", MaxReqAttrs+4),
+				CreateCommitmentToAdd:    NumberedReqAttrs("add-com", MaxReqAttrs+5),
+				CreateCommitmentToRemove: NumberedReqAttrs("rem-com", MaxReqAttrs+6),
+			},
+			expErr: []string{
+				"too many create-ask to add required attributes (max 25, but found 26)",
+				"too many create-ask to remove required attributes (max 25, but found 27)",
+				"too many create-bid to add required attributes (max 25, but found 28)",
+				"too many create-bid to remove required attributes (max 25, but found 29)",
+				"too many create-commitment to add required attributes (max 25, but found 30)",
+				"too many create-commitment to remove required attributes (max 25, but found 31)",
 			},
 		},
 	}
@@ -3629,6 +3975,47 @@ func TestMsgGovManageFeesRequest_ValidateBasic(t *testing.T) {
 				"invalid commitment settlement bips 12345: exceeds max of 10000",
 				"invalid commitment settlement bips 12345: must be zero when unset_fee_commitment_settlement_bips is true",
 			},
+		},
+		{
+			name: "lots of flat fees: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:              authority,
+				MarketId:               1,
+				AddFeeCreateAskFlat:    append(numberedCoins("add", 10), coin(5, "same")),
+				RemoveFeeCreateAskFlat: append(numberedCoins("rem", 10), coin(5, "same")),
+			},
+			expErr: []string{"cannot add and remove the same create-ask flat fee options 5same"},
+		},
+		{
+			name: "lots of seller ratios: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:                       authority,
+				MarketId:                        1,
+				AddFeeSellerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(10, "same", 1, "same")),
+				RemoveFeeSellerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(10, "same", 1, "same")),
+			},
+			expErr: []string{"cannot add and remove the same seller settlement fee ratios 10same:1same"},
+		},
+		{
+			name: "lots of buyer ratios: one in both add and remove",
+			msg: MsgGovManageFeesRequest{
+				Authority:                      authority,
+				MarketId:                       1,
+				AddFeeBuyerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(10, "same", 1, "other")),
+				RemoveFeeBuyerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(10, "same", 1, "other")),
+			},
+			expErr: []string{"cannot add and remove the same buyer settlement fee ratios 10same:1other"},
+		},
+		{
+			// Their String()s are both "1abc:2def:3ghi", but they're different ratios.
+			name: "lots of buyer ratios: add and remove ratios with the same string",
+			msg: MsgGovManageFeesRequest{
+				Authority:                      authority,
+				MarketId:                       1,
+				AddFeeBuyerSettlementRatios:    append(numberedSellerRatios("add", 10), ratio(1, "abc:2def", 3, "ghi")),
+				RemoveFeeBuyerSettlementRatios: append(numberedSellerRatios("rem", 10), ratio(1, "abc", 2, "def:3ghi")),
+			},
+			expErr: nil,
 		},
 	}
 

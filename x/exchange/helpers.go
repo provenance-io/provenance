@@ -29,6 +29,28 @@ func intersection[T any](list1, list2 []T, equals func(T, T) bool) []T {
 	return rv
 }
 
+// intersectionByKey returns each entry that is in both lists.
+// Entries where the key func returns the same value are considered equal.
+// This gives the same result as intersection when the key matches the equals func, but with better performance.
+func intersectionByKey[T any, K comparable](list1, list2 []T, key func(T) K) []T {
+	list2Map := make(map[K]struct{})
+	for _, val2 := range list2 {
+		list2Map[key(val2)] = struct{}{}
+	}
+	rvMap := make(map[K]struct{})
+	var rv []T
+	for _, val1 := range list1 {
+		k1 := key(val1)
+		if _, found := list2Map[k1]; found {
+			if _, alreadyInRV := rvMap[k1]; !alreadyInRV {
+				rv = append(rv, val1)
+				rvMap[k1] = struct{}{}
+			}
+		}
+	}
+	return rv
+}
+
 // EqualsUint64 returns true if the two uint64 values provided are equal.
 func EqualsUint64(a, b uint64) bool {
 	return a == b
@@ -41,7 +63,11 @@ func ContainsUint64(vals []uint64, toFind uint64) bool {
 
 // IntersectionUint64 returns each uint64 that is in both lists.
 func IntersectionUint64(a, b []uint64) []uint64 {
-	return intersection(a, b, EqualsUint64)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(a)+len(b) < 10 {
+		return intersection(a, b, EqualsUint64)
+	}
+	return intersectionByKey(a, b, func(n uint64) uint64 { return n })
 }
 
 // ContainsString returns true if the string to find is in the vals slice.
@@ -61,8 +87,18 @@ func CoinEquals(a, b sdk.Coin) bool {
 
 // IntersectionOfCoin returns each sdk.Coin entry that is in both lists.
 func IntersectionOfCoin(list1, list2 []sdk.Coin) []sdk.Coin {
-	return intersection(list1, list2, CoinEquals)
+	// If there are fewer than 10 total entries, just use the naive approach.
+	if len(list1)+len(list2) < 10 {
+		return intersection(list1, list2, CoinEquals)
+	}
+	return intersectionByKey(list1, list2, newCoinKey)
 }
+
+// a coinKey is a struct used to represent a coin and can be used as the key in a map.
+type coinKey struct{ denom, amount string }
+
+// newCoinKey creates a new coinKey for the provided coin.
+func newCoinKey(c sdk.Coin) coinKey { return coinKey{denom: c.Denom, amount: c.Amount.String()} }
 
 // ContainsCoin returns true if the coin to find is in the vals slice.
 func ContainsCoin(vals []sdk.Coin, toFind sdk.Coin) bool {

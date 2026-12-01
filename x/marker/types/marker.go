@@ -21,6 +21,19 @@ var (
 	_ MarkerAccountI           = (*MarkerAccount)(nil)
 )
 
+// MaxRequiredAttributes is the maximum number of required attributes a marker can have.
+// It's also the maximum number of entries allowed in any list of required attributes in a Msg.
+const MaxRequiredAttributes = 25
+
+// ValidateRequiredAttributesCount returns an error if there are too many required attributes.
+// The field is included in the error message, e.g. "required attributes to add".
+func ValidateRequiredAttributesCount(field string, requiredAttributes []string) error {
+	if len(requiredAttributes) > MaxRequiredAttributes {
+		return fmt.Errorf("too many %s (max %d, but found %d)", field, MaxRequiredAttributes, len(requiredAttributes))
+	}
+	return nil
+}
+
 // MarkerAccountI defines the required method interface for a marker account
 type MarkerAccountI interface {
 	proto.Message
@@ -281,6 +294,9 @@ func (ma MarkerAccount) Validate() error {
 	}
 	if ma.AllowForcedTransfer && ma.MarkerType != MarkerType_RestrictedCoin {
 		return fmt.Errorf("forced transfers can only be allowed on restricted markers")
+	}
+	if err := ValidateRequiredAttributesCount("required attributes", ma.RequiredAttributes); err != nil {
+		return err
 	}
 	return ma.BaseAccount.Validate()
 }

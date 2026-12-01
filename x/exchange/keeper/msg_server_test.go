@@ -74,10 +74,13 @@ type msgServerTestCase[R any, F any] struct {
 func runMsgServerTestCase[R any, S any, F any](s *TestSuite, td msgServerTestDef[R, S, F], tc msgServerTestCase[R, F]) {
 	s.T().Helper()
 	origCtx := s.ctx
+	origAccKeeper := s.accKeeper
 	defer func() {
 		s.ctx = origCtx
+		s.accKeeper = origAccKeeper
 	}()
 	s.ctx, _ = s.ctx.CacheContext()
+	s.accKeeper = nil
 
 	var expResp *S
 	if len(tc.expInErr) == 0 {

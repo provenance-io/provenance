@@ -11,6 +11,7 @@ import (
 	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	"github.com/provenance-io/provenance/x/marker/types"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
 var _ banktypes.SendRestrictionFn = Keeper{}.SendRestrictionFn
@@ -36,7 +37,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's coming from a marker, make sure the withdraw is allowed.
 	admins := types.GetTransferAgents(ctx)
-	if fromMarker, _ := k.GetMarker(ctx, fromAddr); fromMarker != nil {
+	if fromMarker := k.GetMarkerOrNil(ctx, fromAddr); fromMarker != nil {
 		// The only ways to legitimately send from a marker account is to have a transfer agent with
 		// withdraw permissions, or through a feegrant. The only way to have a feegrant from
 		// a marker account is if an admin creates one using the marker module's GrantAllowance endpoint.
@@ -73,7 +74,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's going to a restricted marker, or one that opts in via require_deposit_access, either an admin
 	// (if there is one) or fromAddr (if there isn't an admin) must have deposit access on that marker.
-	toMarker, _ := k.GetMarker(ctx, toAddr)
+	toMarker := k.GetMarkerOrNil(ctx, toAddr)
 	if toMarker != nil && (toMarker.GetMarkerType() == types.MarkerType_RestrictedCoin || toMarker.RequiresDepositAccess()) {
 		if len(admins) > 0 {
 			if err := k.ValidateAtLeastOneHasAccess(ctx, toAddr, admins, types.Access_Deposit); err != nil {
@@ -99,10 +100,26 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 // validateSendDenom makes sure a send of the given denom is allowed for the given addresses.
 // This is NOT the validation that is needed for the marker Transfer endpoint.
 func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddress, admins []sdk.AccAddress, denom string, toMarker types.MarkerAccountI) error {
-	markerAddr := types.MustGetMarkerAddress(denom)
-	marker, err := k.GetMarker(ctx, markerAddr)
-	if err != nil {
-		return err
+	// If it's the fee denom, assume that it's active and not restricted, and skip reading the marker from state.
+	if denom == k.feeDenom {
+		return nil
+	}
+
+	// If it's a metadata denom (e.g. "nft/<scope id>"), we need to make sure it's not getting sent to the fee collector.
+	// Elsewise, there can't be a marker for it, so there's nothing left to check in here.
+	// This exists here instead of its own metadata send restriction function because 1) Such a fn doesn't exist yet,
+	// 2) We need to do most of the checks in here already anyway, and 3) It's less computational work this way.
+	if metadatatypes.IsMetadataDenom(denom) {
+		if toAddr.Equals(k.feeCollectorAddr) {
+			return fmt.Errorf("cannot send nft %s to the fee collector", denom)
+		}
+		return nil
+	}
+
+	var marker types.MarkerAccountI
+	markerAddr, err := types.MarkerAddress(denom)
+	if err == nil {
+		marker = k.GetMarkerOrNil(ctx, markerAddr)
 	}
 
 	// If there's a marker, it must be active.

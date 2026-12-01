@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -18,7 +19,10 @@ import (
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
+	banktestutil "github.com/cosmos/cosmos-sdk/x/bank/testutil"
 
 	simapp "github.com/provenance-io/provenance/app"
 	"github.com/provenance-io/provenance/testutil/assertions"
@@ -1306,6 +1310,7 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 		name     string
 		existing *types.Scope
 		proposed types.Scope
+		usdMills uint64
 		signers  []string
 		authzK   *MockAuthzKeeper
 		bankK    *MockBankKeeper
@@ -1848,6 +1853,53 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 			// The second signer should be ignored for value owner signer checking because first is a smart contract.
 			errorMsg: "missing signature from existing value owner \"" + s.user1 + "\"",
 		},
+		{
+			name:     "scope unchanged, but nav provided, wrong signer",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			usdMills: 1,
+			signers:  []string{s.user2},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			errorMsg: "missing signature: " + s.user1,
+		},
+		{
+			name:     "scope unchanged, but nav provided: correct signer",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			usdMills: 1,
+			signers:  []string{s.user1},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+		},
+		{
+			name:     "only value owner changing, nav provided, missing owner signer",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user2),
+			usdMills: 1,
+			// Owner needed for NAV setting. Value owner needed to change value owner.
+			signers:  []string{s.user3},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			errorMsg: "missing signature: " + s.user1,
+		},
+		{
+			name:     "only value owner changing, nav provided, missing value owner signer",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user2),
+			usdMills: 1,
+			// Owner needed for NAV setting. Value owner needed to change value owner.
+			signers:  []string{s.user1},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			errorMsg: "missing signature from existing value owner \"" + s.user3 + "\"",
+		},
+		{
+			name:     "only value owner changing, nav provided, correct signers",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user3),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.user2),
+			usdMills: 1,
+			// Owner needed for NAV setting. Value owner needed to change value owner.
+			signers:  []string{s.user1, s.user3},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			expAddrs: []sdk.AccAddress{s.user1Addr, s.user3Addr},
+		},
 	}
 
 	for _, tc := range cases {
@@ -1878,8 +1930,9 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 			}
 
 			msg := &types.MsgWriteScopeRequest{
-				Scope:   tc.proposed,
-				Signers: tc.signers,
+				Scope:    tc.proposed,
+				Signers:  tc.signers,
+				UsdMills: tc.usdMills,
 			}
 			var addrs []sdk.AccAddress
 			testFunc := func() {
@@ -3644,6 +3697,108 @@ func (s *ScopeKeeperTestSuite) TestRemoveNetAssetValues() {
 			})
 			s.Require().NoError(err, "IterateNetAssetValues err")
 			s.Require().Len(netAssetValues, 0, "Should have removed NAV")
+		})
+	}
+}
+
+// plantNonMarkerAccount creates a vesting account at the provided address the same way anyone could.
+func (s *ScopeKeeperTestSuite) plantNonMarkerAccount(ctx sdk.Context, addr sdk.AccAddress) {
+	planter := sdk.AccAddress("planter_____________")
+	amt := sdk.NewCoins(sdk.NewInt64Coin("plantcoin", 1))
+	s.Require().NoError(banktestutil.FundAccount(ctx, s.app.BankKeeper, planter, amt), "FundAccount(planter)")
+	msg := vestingtypes.NewMsgCreateVestingAccount(planter, addr, amt, time.Now().Add(24*time.Hour).Unix(), false)
+	_, err := vesting.NewMsgServerImpl(s.app.AccountKeeper, s.app.BankKeeper).CreateVestingAccount(ctx, msg)
+	s.Require().NoError(err, "CreateVestingAccount(%s)", addr)
+}
+
+func (s *ScopeKeeperTestSuite) TestValueOwnerWithSquattedMarkerAddr() {
+	// Anyone can create a (non-marker) account at a scope coin's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not prevent the scope's value owner from being changed or the scope from being deleted.
+	msgServer := keeper.NewMsgServerImpl(s.app.MetadataKeeper)
+
+	tests := []struct {
+		name       string
+		run        func(ctx sdk.Context, scope types.Scope, owner, buyer sdk.AccAddress) error
+		expDeleted bool
+	}{
+		{
+			name: "SetScopeValueOwner",
+			run: func(ctx sdk.Context, scope types.Scope, _, buyer sdk.AccAddress) error {
+				return s.app.MetadataKeeper.SetScopeValueOwner(ctx, scope.ScopeId, buyer.String())
+			},
+		},
+		{
+			name: "SetScope with new value owner",
+			run: func(ctx sdk.Context, scope types.Scope, _, buyer sdk.AccAddress) error {
+				scope.ValueOwnerAddress = buyer.String()
+				return s.app.MetadataKeeper.SetScope(ctx, scope)
+			},
+		},
+		{
+			name: "MsgUpdateValueOwners",
+			run: func(ctx sdk.Context, scope types.Scope, owner, buyer sdk.AccAddress) error {
+				msg := types.NewMsgUpdateValueOwnersRequest([]types.MetadataAddress{scope.ScopeId}, buyer, []string{owner.String()})
+				_, err := msgServer.UpdateValueOwners(ctx, msg)
+				return err
+			},
+		},
+		{
+			name: "MsgMigrateValueOwner",
+			run: func(ctx sdk.Context, _ types.Scope, owner, buyer sdk.AccAddress) error {
+				msg := types.NewMsgMigrateValueOwnerRequest(owner, buyer, []string{owner.String()})
+				_, err := msgServer.MigrateValueOwner(ctx, msg)
+				return err
+			},
+		},
+		{
+			name: "MsgDeleteScope",
+			run: func(ctx sdk.Context, scope types.Scope, owner, _ sdk.AccAddress) error {
+				msg := types.NewMsgDeleteScopeRequest(scope.ScopeId, []string{owner.String()})
+				_, err := msgServer.DeleteScope(ctx, msg)
+				return err
+			},
+			expDeleted: true,
+		},
+		{
+			name: "bank SendCoins",
+			run: func(ctx sdk.Context, scope types.Scope, owner, buyer sdk.AccAddress) error {
+				return s.app.BankKeeper.SendCoins(ctx, owner, buyer, sdk.NewCoins(scope.ScopeId.Coin()))
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx, _ := s.FreshCtx().CacheContext()
+			owner := randomUser().Addr
+			buyer := randomUser().Addr
+			scope := types.Scope{
+				ScopeId:           types.ScopeMetadataAddress(uuid.New()),
+				SpecificationId:   s.scopeSpecID,
+				Owners:            ownerPartyList(owner.String()),
+				ValueOwnerAddress: owner.String(),
+			}
+			s.Require().NoError(s.app.MetadataKeeper.SetScope(ctx, scope), "SetScope")
+			denom := scope.ScopeId.Denom()
+			s.plantNonMarkerAccount(ctx, markertypes.MustGetMarkerAddress(denom))
+
+			var err error
+			testFunc := func() {
+				err = tc.run(ctx, scope, owner, buyer)
+			}
+			s.Require().NotPanics(testFunc, "%s", tc.name)
+			s.Require().NoError(err, "%s", tc.name)
+
+			ownerBal := s.app.BankKeeper.GetBalance(ctx, owner, denom)
+			buyerBal := s.app.BankKeeper.GetBalance(ctx, buyer, denom)
+			s.Assert().Equal("0"+denom, ownerBal.String(), "owner balance")
+			if tc.expDeleted {
+				_, found := s.app.MetadataKeeper.GetScope(ctx, scope.ScopeId)
+				s.Assert().False(found, "GetScope found")
+				s.Assert().Equal("0"+denom, buyerBal.String(), "buyer balance")
+			} else {
+				s.Assert().Equal("1"+denom, buyerBal.String(), "buyer balance")
+			}
 		})
 	}
 }

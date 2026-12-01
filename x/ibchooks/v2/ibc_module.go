@@ -390,15 +390,11 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 		return nil
 	}
 
-	markerAddress, err := markertypes.MarkerAddress(ibcDenom)
+	markerAddr, err := markertypes.MarkerAddress(ibcDenom)
 	if err != nil {
 		return err
 	}
-	marker, err := im.markerHooks.MarkerKeeper.GetMarker(ctx, markerAddress)
-	if err != nil {
-		return err
-	}
-	if marker != nil {
+	if marker := im.markerHooks.MarkerKeeper.GetMarkerOrNil(ctx, markerAddr); marker != nil {
 		return nil
 	}
 
@@ -407,7 +403,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 		return fmt.Errorf("invalid amount %q", data.Amount)
 	}
 	newMarker := markertypes.NewMarkerAccount(
-		authtypes.NewBaseAccountWithAddress(markertypes.MustGetMarkerAddress(ibcDenom)),
+		authtypes.NewBaseAccountWithAddress(markerAddr),
 		sdk.NewCoin(ibcDenom, amount),
 		nil,
 		nil,
@@ -420,7 +416,7 @@ func (im IBCModule) addMarkerForDenom(ctx sdk.Context, data transfertypes.Fungib
 	)
 	existingSupply := sdk.NewCoin(newMarker.Denom, im.markerHooks.MarkerKeeper.CurrentCirculation(ctx, newMarker))
 	_ = newMarker.SetSupply(newMarker.GetSupply().Add(existingSupply))
-	if err = im.markerHooks.MarkerKeeper.AddMarkerAccount(ctx, newMarker); err != nil {
+	if err := im.markerHooks.MarkerKeeper.AddMarkerAccount(ctx, newMarker); err != nil {
 		return err
 	}
 

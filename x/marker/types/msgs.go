@@ -259,6 +259,10 @@ func (msg MsgAddMarkerRequest) ValidateBasic() error {
 		return fmt.Errorf("required attributes are reserved for restricted markers")
 	}
 
+	if err := ValidateRequiredAttributesCount("required attributes", msg.RequiredAttributes); err != nil {
+		return err
+	}
+
 	if len(msg.RequiredAttributes) > 0 {
 		seen := make(map[string]bool)
 		for _, str := range msg.RequiredAttributes {
@@ -486,6 +490,10 @@ func (msg MsgAddFinalizeActivateMarkerRequest) ValidateBasic() error {
 		return fmt.Errorf("required attributes are reserved for restricted markers")
 	}
 
+	if err := ValidateRequiredAttributesCount("required attributes", msg.RequiredAttributes); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -533,6 +541,12 @@ func (msg MsgUpdateRequiredAttributesRequest) ValidateBasic() error {
 	}
 	if len(msg.AddRequiredAttributes) == 0 && len(msg.RemoveRequiredAttributes) == 0 {
 		return fmt.Errorf("both add and remove lists cannot be empty")
+	}
+	if err := ValidateRequiredAttributesCount("required attributes to add", msg.AddRequiredAttributes); err != nil {
+		return err
+	}
+	if err := ValidateRequiredAttributesCount("required attributes to remove", msg.RemoveRequiredAttributes); err != nil {
+		return err
 	}
 
 	combined := make([]string, 0, len(msg.AddRequiredAttributes)+len(msg.RemoveRequiredAttributes))

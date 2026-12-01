@@ -211,7 +211,8 @@ var xxx_messageInfo_MsgDeleteScopeResponse proto.InternalMessageInfo
 type MsgAddScopeDataAccessRequest struct {
 	// scope MetadataAddress for updating data access
 	ScopeId MetadataAddress `protobuf:"bytes,1,opt,name=scope_id,json=scopeId,proto3,customtype=MetadataAddress" json:"scope_id"`
-	// AccAddress addresses to be added to scope
+	// AccAddress addresses to be added to scope. Limited to 100 addresses max.
+	// Scopes are limited to 100 data access addresses.
 	DataAccess []string `protobuf:"bytes,2,rep,name=data_access,json=dataAccess,proto3" json:"data_access,omitempty"`
 	// signers is the list of address of those signing this request.
 	Signers []string `protobuf:"bytes,3,rep,name=signers,proto3" json:"signers,omitempty"`
@@ -291,7 +292,7 @@ var xxx_messageInfo_MsgAddScopeDataAccessResponse proto.InternalMessageInfo
 type MsgDeleteScopeDataAccessRequest struct {
 	// scope MetadataAddress for removing data access
 	ScopeId MetadataAddress `protobuf:"bytes,1,opt,name=scope_id,json=scopeId,proto3,customtype=MetadataAddress" json:"scope_id"`
-	// AccAddress address to be removed from scope
+	// AccAddress address to be removed from scope. Limited to 100 addresses max.
 	DataAccess []string `protobuf:"bytes,2,rep,name=data_access,json=dataAccess,proto3" json:"data_access,omitempty"`
 	// signers is the list of address of those signing this request.
 	Signers []string `protobuf:"bytes,3,rep,name=signers,proto3" json:"signers,omitempty"`
@@ -371,7 +372,8 @@ var xxx_messageInfo_MsgDeleteScopeDataAccessResponse proto.InternalMessageInfo
 type MsgAddScopeOwnerRequest struct {
 	// scope MetadataAddress for updating data access
 	ScopeId MetadataAddress `protobuf:"bytes,1,opt,name=scope_id,json=scopeId,proto3,customtype=MetadataAddress" json:"scope_id"`
-	// owner parties to add to the scope
+	// Owner parties to add to the scope.
+	// Scopes are limited to 25 owners max.
 	Owners []Party `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners"`
 	// signers is the list of address of those signing this request.
 	Signers []string `protobuf:"bytes,3,rep,name=signers,proto3" json:"signers,omitempty"`

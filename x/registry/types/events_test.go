@@ -1,6 +1,7 @@
 package types
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -427,4 +428,109 @@ func TestNewEventRegistryBulkUpdated(t *testing.T) {
 	require.NotPanics(t, testFunc, "NewEventRegistryBulkUpdated")
 	assert.Equal(t, exp, act, "NewEventRegistryBulkUpdated result")
 	assertEverythingSet(t, act, "EventRegistryBulkUpdated")
+}
+
+func TestGetChangeEvents(t *testing.T) {
+	key := &RegistryKey{AssetClassId: "aclass", NftId: "nft1"}
+	servicer := RegistryRole_REGISTRY_ROLE_SERVICER
+	originator := RegistryRole_REGISTRY_ROLE_ORIGINATOR
+	newReg := func(roles ...RolesEntry) *RegistryEntry {
+		return &RegistryEntry{Key: key, Roles: roles}
+	}
+	addrs := func(prefix string, start, end int) []string {
+		rv := make([]string, 0, end-start)
+		for i := start; i < end; i++ {
+			rv = append(rv, fmt.Sprintf("%s%03d", prefix, i))
+		}
+		return rv
+	}
+
+	tests := []struct {
+		name       string
+		oldReg     *RegistryEntry
+		newReg     *RegistryEntry
+		expGranted []*EventRoleGranted
+		expRevoked []*EventRoleRevoked
+	}{
+		{
+			name:   "both nil",
+			oldReg: nil,
+			newReg: nil,
+		},
+		{
+			name:   "nil old: everything granted",
+			oldReg: nil,
+			newReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"a", "b"}}, RolesEntry{Role: originator, Addresses: []string{"c"}}),
+			expGranted: []*EventRoleGranted{
+				NewEventRoleGranted(key, servicer, []string{"a", "b"}),
+				NewEventRoleGranted(key, originator, []string{"c"}),
+			},
+		},
+		{
+			name:   "nil new: everything revoked",
+			oldReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"a", "b"}}, RolesEntry{Role: originator, Addresses: []string{"c"}}),
+			newReg: nil,
+			expRevoked: []*EventRoleRevoked{
+				NewEventRoleRevoked(key, servicer, []string{"a", "b"}),
+				NewEventRoleRevoked(key, originator, []string{"c"}),
+			},
+		},
+		{
+			name:   "no changes",
+			oldReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"a", "b", "c"}}),
+			newReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"c", "a", "b"}}),
+		},
+		{
+			name:   "role added and role removed",
+			oldReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"a", "b"}}),
+			newReg: newReg(RolesEntry{Role: originator, Addresses: []string{"c", "d"}}),
+			expGranted: []*EventRoleGranted{
+				NewEventRoleGranted(key, originator, []string{"c", "d"}),
+			},
+			expRevoked: []*EventRoleRevoked{
+				NewEventRoleRevoked(key, servicer, []string{"a", "b"}),
+			},
+		},
+		{
+			name:   "same role with some addresses added and some removed",
+			oldReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"a", "b", "c", "d"}}),
+			newReg: newReg(RolesEntry{Role: servicer, Addresses: []string{"e", "d", "b", "f"}}),
+			expGranted: []*EventRoleGranted{
+				NewEventRoleGranted(key, servicer, []string{"e", "f"}),
+			},
+			expRevoked: []*EventRoleRevoked{
+				NewEventRoleRevoked(key, servicer, []string{"a", "c"}),
+			},
+		},
+		{
+			name:   "lots of addresses with some overlap",
+			oldReg: newReg(RolesEntry{Role: servicer, Addresses: addrs("addr", 0, 200)}),
+			newReg: newReg(RolesEntry{Role: servicer, Addresses: addrs("addr", 100, 300)}),
+			expGranted: []*EventRoleGranted{
+				NewEventRoleGranted(key, servicer, addrs("addr", 200, 300)),
+			},
+			expRevoked: []*EventRoleRevoked{
+				NewEventRoleRevoked(key, servicer, addrs("addr", 0, 100)),
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var actGranted []*EventRoleGranted
+			var actRevoked []*EventRoleRevoked
+			testFunc := func() {
+				actGranted, actRevoked = GetChangeEvents(tc.oldReg, tc.newReg)
+			}
+			require.NotPanics(t, testFunc, "GetChangeEvents")
+			assert.Equal(t, tc.expGranted, actGranted, "GetChangeEvents granted events")
+			assert.Equal(t, tc.expRevoked, actRevoked, "GetChangeEvents revoked events")
+		})
+	}
+}
+
+func TestGetChangeEvents_DifferentKeys(t *testing.T) {
+	oldReg := &RegistryEntry{Key: &RegistryKey{AssetClassId: "aclass", NftId: "nft1"}}
+	newReg := &RegistryEntry{Key: &RegistryKey{AssetClassId: "aclass", NftId: "nft2"}}
+	assert.Panics(t, func() { GetChangeEvents(oldReg, newReg) }, "GetChangeEvents with different keys")
 }
