@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,5 +110,33 @@ func TestParseConsKeyRotations(t *testing.T) {
 		assert.Equal(t, good1.Operator, got[0].Operator.String())
 		assert.Equal(t, good2.Operator, got[1].Operator.String())
 		assert.Len(t, errs, 2)
+	})
+
+	t.Run("alternate spellings of one key or operator still collide", func(t *testing.T) {
+		const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+		flipTrailingBits := func(k string) string {
+			i := len(k) - 2 // last char before the single '=' padding
+			j := strings.IndexByte(alphabet, k[i]) ^ 1
+			return k[:i] + string(alphabet[j]) + k[i+1:]
+		}
+		shared := newKey()
+		spellings := map[string]string{
+			"newline":       shared + "\n",
+			"trailing bits": flipTrailingBits(shared),
+		}
+		for name, alt := range spellings {
+			e1, e2 := entry(), entry()
+			e1.OldPubKey = shared
+			e2.NewPubKey = alt
+			got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2})
+			assert.Empty(t, got, name)
+			assert.Len(t, errs, 2, name)
+		}
+
+		e1, e2 := entry(), entry()
+		e2.Operator = strings.ToUpper(e1.Operator)
+		got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2})
+		assert.Empty(t, got, "uppercase operator")
+		assert.Len(t, errs, 2, "uppercase operator")
 	})
 }

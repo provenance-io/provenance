@@ -29,36 +29,44 @@ type parsedConsKeyRotation struct {
 // Entries sharing an operator or a pubkey (in any role) are all rejected, since the
 // intended rotation is ambiguous. Never panics on bad input.
 func parseConsKeyRotations(entries []consKeyRotation) ([]parsedConsKeyRotation, []error) {
-	// Counted over raw strings across all entries, including ones that fail parsing.
+	type result struct {
+		parsed parsedConsKeyRotation
+		err    error
+	}
+	results := make([]result, len(entries))
+	// Counted on decoded values: base64 and bech32 both have several spellings of one value.
 	operatorCount := map[string]int{}
 	keyCount := map[string]int{}
-	for _, e := range entries {
-		operatorCount[e.Operator]++
-		keyCount[e.OldPubKey]++
-		if e.NewPubKey != e.OldPubKey {
-			keyCount[e.NewPubKey]++
+	for i, e := range entries {
+		p, err := parseConsKeyRotation(e)
+		results[i] = result{parsed: p, err: err}
+		if err != nil {
+			continue
 		}
+		operatorCount[string(p.Operator)]++
+		keyCount[string(p.OldPubKey.Bytes())]++
+		keyCount[string(p.NewPubKey.Bytes())]++
 	}
 
 	var parsed []parsedConsKeyRotation
 	var errs []error
-	for i, e := range entries {
-		p, err := parseConsKeyRotation(e)
+	for i, r := range results {
+		err := r.err
 		if err == nil {
 			switch {
-			case operatorCount[e.Operator] > 1:
-				err = fmt.Errorf("operator %s appears in more than one entry", e.Operator)
-			case keyCount[e.OldPubKey] > 1:
-				err = fmt.Errorf("old pubkey %s appears in more than one entry", e.OldPubKey)
-			case keyCount[e.NewPubKey] > 1:
-				err = fmt.Errorf("new pubkey %s appears in more than one entry", e.NewPubKey)
+			case operatorCount[string(r.parsed.Operator)] > 1:
+				err = fmt.Errorf("operator %s appears in more than one entry", entries[i].Operator)
+			case keyCount[string(r.parsed.OldPubKey.Bytes())] > 1:
+				err = fmt.Errorf("old pubkey %s appears in more than one entry", entries[i].OldPubKey)
+			case keyCount[string(r.parsed.NewPubKey.Bytes())] > 1:
+				err = fmt.Errorf("new pubkey %s appears in more than one entry", entries[i].NewPubKey)
 			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("entry %d: %w", i, err))
 			continue
 		}
-		parsed = append(parsed, p)
+		parsed = append(parsed, r.parsed)
 	}
 	return parsed, errs
 }
