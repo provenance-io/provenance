@@ -63,7 +63,11 @@ func (s *ConsKeyRotationTestSuite) setEvidenceMaxAge(d time.Duration, blocks int
 
 // createBondedValidator creates a validator with a fresh ed25519 consensus key and bonds it.
 func (s *ConsKeyRotationTestSuite) createBondedValidator(power int64) (stakingtypes.Validator, *ed25519.PrivKey) {
-	val, consKey := s.createUnbondedValidator(power)
+	return s.createBondedValidatorWithKey(power, ed25519.GenPrivKey())
+}
+
+func (s *ConsKeyRotationTestSuite) createBondedValidatorWithKey(power int64, consKey *ed25519.PrivKey) (stakingtypes.Validator, *ed25519.PrivKey) {
+	val, consKey := s.createUnbondedValidatorWithKey(power, consKey)
 	sk := s.app.StakingKeeper
 	valAddr := s.GetOperator(val)
 
@@ -83,8 +87,11 @@ func (s *ConsKeyRotationTestSuite) createBondedValidator(power int64) (stakingty
 // createUnbondedValidator creates a validator that has never been bonded, so it has no signing info.
 // Its only delegation is the operator's self-delegation, which is what MsgUnjail checks.
 func (s *ConsKeyRotationTestSuite) createUnbondedValidator(power int64) (stakingtypes.Validator, *ed25519.PrivKey) {
+	return s.createUnbondedValidatorWithKey(power, ed25519.GenPrivKey())
+}
+
+func (s *ConsKeyRotationTestSuite) createUnbondedValidatorWithKey(power int64, consKey *ed25519.PrivKey) (stakingtypes.Validator, *ed25519.PrivKey) {
 	sk := s.app.StakingKeeper
-	consKey := ed25519.GenPrivKey()
 	valAddr := sdk.ValAddress(secp256k1.GenPrivKey().PubKey().Address())
 
 	val, err := stakingtypes.NewValidator(valAddr.String(), consKey.PubKey(), stakingtypes.NewDescription(valAddr.String(), "", "", "", ""))
@@ -209,6 +216,20 @@ func (s *ConsKeyRotationTestSuite) TestRotate_HappyPath() {
 		consKeyRotationTestChainID: {{Operator: op.String(), OldPubKey: b64Key(oldPk), NewPubKey: b64Key(newPk)}},
 	})
 
+	applied := s.assertRotated(val, oldPk, newPk, jailedUntil)
+	s.Assert().Nil(applied.SquatterPlaceholder, "applied SquatterPlaceholder")
+	s.Assert().Contains(logOut, op.String(), "log names operator")
+	s.Assert().Contains(logOut, oldAddr.String(), "log names old address")
+	s.Assert().Contains(logOut, newAddr.String(), "log names new address")
+	s.Assert().NotContains(logOut, "ERR", "log has no errors")
+}
+
+// assertRotated checks the state after rotating val, a bonded validator, from oldPk to newPk at height 100,
+// and returns the applied entry.
+func (s *ConsKeyRotationTestSuite) assertRotated(val stakingtypes.Validator, oldPk, newPk cryptotypes.PubKey, jailedUntil time.Time) appliedConsKeyRotation {
+	op := s.GetOperator(val)
+	oldAddr, newAddr := consAddrOf(oldPk), consAddrOf(newPk)
+
 	after, err := s.app.StakingKeeper.GetValidator(s.ctx, op)
 	s.Require().NoError(err, "GetValidator after rotation")
 	curPk, err := after.ConsPubKey()
@@ -256,19 +277,15 @@ func (s *ConsKeyRotationTestSuite) TestRotate_HappyPath() {
 	s.Assert().Equal(val.Jailed, after.Jailed, "jailed")
 	s.Assert().Equal(val.Commission, after.Commission, "commission")
 
+	var applied appliedConsKeyRotation
 	if s.Assert().Len(s.app.consKeyRotationsApplied, 1, "consKeyRotationsApplied") {
-		applied := s.app.consKeyRotationsApplied[0]
+		applied = s.app.consKeyRotationsApplied[0]
 		s.Assert().Equal(op, applied.Operator, "applied Operator")
 		s.Assert().True(applied.OldPubKey.Equals(oldPk), "applied OldPubKey")
 		s.Assert().True(applied.NewPubKey.Equals(newPk), "applied NewPubKey")
 		s.Assert().True(applied.WasInSet, "applied WasInSet")
 	}
 	s.Assert().Equal(int64(100), s.app.consKeyRotationsHeight, "consKeyRotationsHeight")
-
-	s.Assert().Contains(logOut, op.String(), "log names operator")
-	s.Assert().Contains(logOut, oldAddr.String(), "log names old address")
-	s.Assert().Contains(logOut, newAddr.String(), "log names new address")
-	s.Assert().NotContains(logOut, "ERR", "log has no errors")
 
 	events := s.rotatedEvents()
 	if s.Assert().Len(events, 1, "consensus_key_rotated events") {
@@ -282,6 +299,118 @@ func (s *ConsKeyRotationTestSuite) TestRotate_HappyPath() {
 			"new_address": newAddr.String(),
 		}, attrs, "event attributes")
 	}
+	return applied
+}
+
+// setupSquatter creates a bonded validator to rotate and a second validator registered with its new key.
+func (s *ConsKeyRotationTestSuite) setupSquatter(bondSquatter bool) (val stakingtypes.Validator, oldPk, newPk cryptotypes.PubKey, squatterOp sdk.ValAddress) {
+	val, oldPriv := s.createBondedValidator(10)
+	newPriv := ed25519.GenPrivKey()
+	var squatter stakingtypes.Validator
+	if bondSquatter {
+		squatter, _ = s.createBondedValidatorWithKey(5, newPriv)
+	} else {
+		squatter, _ = s.createUnbondedValidatorWithKey(5, newPriv)
+	}
+	squatterOp = s.GetOperator(squatter)
+	got, err := s.app.StakingKeeper.GetValidatorByConsAddr(s.ctx, consAddrOf(newPriv.PubKey()))
+	s.Require().NoError(err, "GetValidatorByConsAddr(new) before rotation")
+	s.Require().Equal(squatterOp.String(), got.OperatorAddress, "squatter indexed at new address before rotation")
+	return val, oldPriv.PubKey(), newPriv.PubKey(), squatterOp
+}
+
+// assertEvicted checks that the rotation completed and the squatter was moved off newPk for good.
+func (s *ConsKeyRotationTestSuite) assertEvicted(val stakingtypes.Validator, oldPk, newPk cryptotypes.PubKey, squatterOp sdk.ValAddress, logOut string, wantInSet bool) {
+	applied := s.assertRotated(val, oldPk, newPk, time.Unix(0, 0).UTC())
+
+	placeholder := squatterPlaceholderPubKey(squatterOp)
+	placeholderAddr := consAddrOf(placeholder)
+	squatter, err := s.app.StakingKeeper.GetValidator(s.ctx, squatterOp)
+	s.Require().NoError(err, "GetValidator(squatter)")
+	s.Assert().True(squatter.Jailed, "squatter Jailed")
+	squatterPk, err := squatter.ConsPubKey()
+	s.Require().NoError(err, "squatter ConsPubKey")
+	s.Assert().True(squatterPk.Equals(placeholder), "squatter consensus pubkey is the placeholder")
+
+	indexed, err := s.app.StakingKeeper.GetValidatorByConsAddr(s.ctx, placeholderAddr)
+	if s.Assert().NoError(err, "GetValidatorByConsAddr(placeholder)") {
+		s.Assert().Equal(squatterOp.String(), indexed.OperatorAddress, "GetValidatorByConsAddr(placeholder)")
+	}
+	info, err := s.app.SlashingKeeper.GetValidatorSigningInfo(s.ctx, placeholderAddr)
+	if s.Assert().NoError(err, "signing info at placeholder") {
+		s.Assert().True(info.Tombstoned, "placeholder info Tombstoned")
+	}
+	s.Assert().ErrorIs(s.app.SlashingKeeper.Unjail(s.ctx, squatterOp), slashingtypes.ErrValidatorJailed, "Unjail(squatter)")
+
+	if s.Assert().NotNil(applied.SquatterPlaceholder, "applied SquatterPlaceholder") {
+		s.Assert().True(applied.SquatterPlaceholder.Equals(placeholder), "applied SquatterPlaceholder")
+	}
+	s.Assert().Equal(wantInSet, applied.SquatterWasInSet, "applied SquatterWasInSet")
+
+	var evictLine string
+	for _, line := range splitLogOutput(logOut) {
+		if strings.Contains(line, "ERR") && strings.Contains(line, squatterOp.String()) {
+			evictLine = line
+		}
+	}
+	s.Assert().NotEmpty(evictLine, "error log naming the squatter")
+}
+
+func (s *ConsKeyRotationTestSuite) TestSquatter_Unbonded() {
+	val, oldPk, newPk, squatterOp := s.setupSquatter(false)
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	logOut := s.rotateOne(s.GetOperator(val), oldPk, newPk)
+
+	s.assertEvicted(val, oldPk, newPk, squatterOp, logOut, false)
+}
+
+func (s *ConsKeyRotationTestSuite) TestSquatter_Bonded() {
+	val, oldPk, newPk, squatterOp := s.setupSquatter(true)
+	s.Require().NoError(s.app.SlashingKeeper.SetMissedBlockBitmapValue(s.ctx, consAddrOf(newPk), 3, true), "squatter missed block")
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	logOut := s.rotateOne(s.GetOperator(val), oldPk, newPk)
+
+	s.assertEvicted(val, oldPk, newPk, squatterOp, logOut, true)
+
+	_, err := s.app.StakingKeeper.EndBlocker(s.ctx)
+	s.Require().NoError(err, "EndBlocker")
+	squatter, err := s.app.StakingKeeper.GetValidator(s.ctx, squatterOp)
+	s.Require().NoError(err, "GetValidator(squatter) after EndBlocker")
+	s.Assert().Equal(stakingtypes.Unbonding, squatter.Status, "squatter status after EndBlocker")
+}
+
+func (s *ConsKeyRotationTestSuite) TestSquatter_AlreadyJailed() {
+	val, oldPk, newPk, squatterOp := s.setupSquatter(true)
+	s.Require().NoError(s.app.StakingKeeper.Jail(s.ctx, consAddrOf(newPk)), "Jail(squatter)")
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	logOut := s.rotateOne(s.GetOperator(val), oldPk, newPk)
+
+	s.assertEvicted(val, oldPk, newPk, squatterOp, logOut, true)
+}
+
+func (s *ConsKeyRotationTestSuite) TestSquatter_DelegatorCanUndelegate() {
+	val, oldPk, newPk, squatterOp := s.setupSquatter(true)
+	sk := s.app.StakingKeeper
+	bondDenom, err := sk.BondDenom(s.ctx)
+	s.Require().NoError(err, "BondDenom")
+	tokens := sk.TokensFromConsensusPower(s.ctx, 2)
+	delAddr := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+	s.Require().NoError(testutil.FundAccount(s.ctx, s.app.BankKeeper, delAddr, sdk.NewCoins(sdk.NewCoin(bondDenom, tokens))), "FundAccount")
+	squatter, err := sk.GetValidator(s.ctx, squatterOp)
+	s.Require().NoError(err, "GetValidator(squatter)")
+	shares, err := sk.Delegate(s.ctx, delAddr, tokens, stakingtypes.Unbonded, squatter, true)
+	s.Require().NoError(err, "Delegate")
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	s.rotateOne(s.GetOperator(val), oldPk, newPk)
+	s.Require().Len(s.app.consKeyRotationsApplied, 1, "consKeyRotationsApplied")
+
+	_, amount, err := sk.Undelegate(s.ctx, delAddr, squatterOp, shares)
+	s.Require().NoError(err, "Undelegate")
+	s.Assert().Equal(tokens, amount, "undelegated amount")
 }
 
 func (s *ConsKeyRotationTestSuite) rotateOne(op sdk.ValAddress, oldPk, newPk cryptotypes.PubKey) string {
@@ -420,25 +549,18 @@ func (s *ConsKeyRotationTestSuite) TestRotate_SkippedEntries() {
 	wrongOp := s.GetOperator(wrongVal)
 	wrongOld, wrongNew := newConsPubKey(), newConsPubKey()
 
-	squattedVal, squattedPriv := s.createBondedValidator(10)
-	squattedOp := s.GetOperator(squattedVal)
-	squatterVal, squatterPriv := s.createBondedValidator(10)
-	squatterOp := s.GetOperator(squatterVal)
-
 	goodVal, goodPriv := s.createBondedValidator(10)
 	goodOp := s.GetOperator(goodVal)
 	goodNew := newConsPubKey()
 
 	beforeMissing := s.snapshot(missingOp, missingOld, missingNew)
 	beforeWrong := s.snapshot(wrongOp, wrongPriv.PubKey(), wrongNew)
-	beforeSquatted := s.snapshot(squattedOp, squattedPriv.PubKey(), squatterPriv.PubKey())
 
 	s.ctx = s.ctx.WithBlockHeight(100)
 	logOut := s.rotate(map[string][]consKeyRotation{
 		consKeyRotationTestChainID: {
 			{Operator: missingOp.String(), OldPubKey: b64Key(missingOld), NewPubKey: b64Key(missingNew)},
 			{Operator: wrongOp.String(), OldPubKey: b64Key(wrongOld), NewPubKey: b64Key(wrongNew)},
-			{Operator: squattedOp.String(), OldPubKey: b64Key(squattedPriv.PubKey()), NewPubKey: b64Key(squatterPriv.PubKey())},
 			{Operator: goodOp.String(), OldPubKey: b64Key(goodPriv.PubKey()), NewPubKey: b64Key(goodNew)},
 		},
 	})
@@ -449,7 +571,7 @@ func (s *ConsKeyRotationTestSuite) TestRotate_SkippedEntries() {
 			continue
 		}
 		s.Assert().NotContains(line, goodOp.String(), "error log line names the good validator")
-		for _, op := range []sdk.ValAddress{missingOp, wrongOp, squattedOp} {
+		for _, op := range []sdk.ValAddress{missingOp, wrongOp} {
 			if strings.Contains(line, op.String()) {
 				errLines[op.String()] = line
 			}
@@ -457,12 +579,9 @@ func (s *ConsKeyRotationTestSuite) TestRotate_SkippedEntries() {
 	}
 	s.Assert().Contains(errLines, missingOp.String(), "error log naming missing validator")
 	s.Assert().Contains(errLines, wrongOp.String(), "error log naming validator with mismatched key")
-	s.Assert().Contains(errLines, squattedOp.String(), "error log naming validator whose new key is in use")
 
 	s.Assert().Equal(beforeMissing, s.snapshot(missingOp, missingOld, missingNew), "missing validator state")
 	s.Assert().Equal(beforeWrong, s.snapshot(wrongOp, wrongPriv.PubKey(), wrongNew), "mismatched validator state")
-	s.Assert().Equal(beforeSquatted, s.snapshot(squattedOp, squattedPriv.PubKey(), squatterPriv.PubKey()), "squatted validator state")
-	s.Assert().Equal(squatterOp.String(), beforeSquatted.NewIndexed, "squatter still indexed at its key")
 
 	goodAfter, err := s.app.StakingKeeper.GetValidator(s.ctx, goodOp)
 	s.Require().NoError(err, "GetValidator(good)")
