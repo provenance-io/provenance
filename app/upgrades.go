@@ -58,6 +58,8 @@ var upgrades = map[string]appUpgrade{
 
 			removeInactiveValidatorDelegations(ctx, app)
 
+			rotateConsensusKeys(ctx, app, consKeyRotations)
+
 			if err = convertFinishedVestingAccountsToBase(ctx, app); err != nil {
 				return nil, err
 			}
@@ -88,6 +90,8 @@ var upgrades = map[string]appUpgrade{
 			}
 
 			removeInactiveValidatorDelegations(ctx, app)
+
+			rotateConsensusKeys(ctx, app, consKeyRotations)
 
 			if err = convertFinishedVestingAccountsToBase(ctx, app); err != nil {
 				return nil, err

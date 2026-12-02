@@ -202,6 +202,7 @@ func rotateConsensusKeys(ctx sdk.Context, app *App, table map[string][]consKeyRo
 
 	entries := table[ctx.ChainID()]
 	if len(entries) == 0 {
+		ctx.Logger().Info("No consensus keys to rotate.")
 		return
 	}
 	ctx.Logger().Info(fmt.Sprintf("Rotating consensus keys: %d entries.", len(entries)))

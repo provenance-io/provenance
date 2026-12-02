@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/base64"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +14,10 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	cmttypes "github.com/cometbft/cometbft/types"
 
 	"cosmossdk.io/math"
+	upgradetypes "cosmossdk.io/x/upgrade/types"
 
 	cryptocodec "github.com/cosmos/cosmos-sdk/crypto/codec"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
@@ -22,7 +25,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
@@ -636,7 +641,7 @@ func (s *ConsKeyRotationTestSuite) TestRotate_OtherChainID() {
 	})
 
 	s.Assert().Equal(before, s.snapshot(op, oldPk, newPk), "state")
-	s.Assert().NotContains(logOut, "ERR", "log has no errors")
+	s.Assert().Equal([]string{"INF No consensus keys to rotate. module=baseapp"}, splitLogOutput(logOut), "log lines")
 	s.Assert().Empty(s.app.consKeyRotationsApplied, "consKeyRotationsApplied")
 	s.Assert().Empty(s.rotatedEvents(), "consensus_key_rotated events")
 }
@@ -1069,4 +1074,390 @@ func (s *ConsKeyRotationTestSuite) TestEndBlocker_RotationUpdates() {
 	res, err = s.app.EndBlocker(s.ctx)
 	s.Require().NoError(err, "EndBlocker at the next height")
 	s.Assert().Empty(res.ValidatorUpdates, "validator updates at the next height")
+}
+
+const rotationUpgradeHeight = int64(6)
+
+type rotationTestVal struct {
+	op           sdk.ValAddress
+	oldPk, newPk cryptotypes.PubKey // newPk is nil for a validator not in the table
+}
+
+type cometSetVal struct {
+	addr  sdk.ConsAddress
+	power int64
+}
+
+// rotationChain drives an App through FinalizeBlock and Commit the way CometBFT would, tracking the
+// validator set CometBFT uses at each height: updates returned in block h take effect at h+2.
+type rotationChain struct {
+	t        *testing.T
+	app      *App
+	height   int64
+	times    map[int64]time.Time
+	sets     map[int64]map[string]cometSetVal // keyed by marshalled cmt proto pubkey
+	proposer sdk.ConsAddress
+	absent   func(h int64, addr sdk.ConsAddress) bool
+}
+
+// newRotationChain starts a chain whose genesis validators have power 1 and consensus keys pks,
+// with block 1 finalized and committed.
+func newRotationChain(t *testing.T, pks []cryptotypes.PubKey) *rotationChain {
+	t.Helper()
+	cmtVals := make([]*cmttypes.Validator, len(pks))
+	genesisSet := map[string]cometSetVal{}
+	for i, pk := range pks {
+		cmtPk, err := cryptocodec.ToCmtPubKeyInterface(pk)
+		require.NoError(t, err, "ToCmtPubKeyInterface")
+		cmtVals[i] = cmttypes.NewValidator(cmtPk, 1)
+		genesisSet[cmtPubKeyString(t, pk)] = cometSetVal{addr: consAddrOf(pk), power: 1}
+	}
+	senderPrivKey := secp256k1.GenPrivKey()
+	acc := authtypes.NewBaseAccount(senderPrivKey.PubKey().Address().Bytes(), senderPrivKey.PubKey(), 0, 0)
+	balance := banktypes.Balance{
+		Address: acc.GetAddress().String(),
+		Coins:   sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 100_000_000_000_000)),
+	}
+	app := SetupWithGenesisValSet(t, consKeyRotationTestChainID, cmttypes.NewValidatorSet(cmtVals), []authtypes.GenesisAccount{acc}, balance)
+	_, err := app.Commit()
+	require.NoError(t, err, "Commit at height 1")
+
+	c := &rotationChain{
+		t:        t,
+		app:      app,
+		height:   1,
+		times:    map[int64]time.Time{1: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		sets:     map[int64]map[string]cometSetVal{},
+		proposer: consAddrOf(pks[len(pks)-1]),
+		absent:   func(int64, sdk.ConsAddress) bool { return false },
+	}
+	for h := int64(1); h <= 3; h++ {
+		c.sets[h] = genesisSet
+	}
+	// The test genesis has no slashing signing infos; a real chain gets them from gentxs bonding in block 1.
+	ctx := c.ctx()
+	for _, pk := range pks {
+		addr := consAddrOf(pk)
+		require.False(t, app.SlashingKeeper.HasValidatorSigningInfo(ctx, addr), "genesis signing info for %s", addr)
+		info := slashingtypes.NewValidatorSigningInfo(addr, 1, 0, time.Unix(0, 0).UTC(), false, 0)
+		require.NoError(t, app.SlashingKeeper.SetValidatorSigningInfo(ctx, addr, info), "SetValidatorSigningInfo(%s)", addr)
+	}
+	return c
+}
+
+func cmtPubKeyString(t *testing.T, pk cryptotypes.PubKey) string {
+	t.Helper()
+	cpk := cmtUpdate(t, pk, 0).PubKey
+	bz, err := cpk.Marshal()
+	require.NoError(t, err, "cmt PublicKey Marshal")
+	return string(bz)
+}
+
+// ctx returns a context on the committed state; writes to it land in the next block.
+func (c *rotationChain) ctx() sdk.Context {
+	return c.app.NewUncachedContext(false, cmtproto.Header{
+		ChainID: consKeyRotationTestChainID,
+		Height:  c.height,
+		Time:    c.times[c.height],
+	})
+}
+
+func (c *rotationChain) lastCommit(h int64) []abci.VoteInfo {
+	set := c.sets[h-1]
+	votes := make([]abci.VoteInfo, 0, len(set))
+	for _, v := range set {
+		flag := cmtproto.BlockIDFlagCommit
+		if c.absent(h, v.addr) {
+			flag = cmtproto.BlockIDFlagAbsent
+		}
+		votes = append(votes, abci.VoteInfo{Validator: abci.Validator{Address: v.addr, Power: v.power}, BlockIdFlag: flag})
+	}
+	sort.Slice(votes, func(i, j int) bool {
+		if votes[i].Validator.Power != votes[j].Validator.Power {
+			return votes[i].Validator.Power > votes[j].Validator.Power
+		}
+		return bytes.Compare(votes[i].Validator.Address, votes[j].Validator.Address) < 0
+	})
+	return votes
+}
+
+func (c *rotationChain) finalize(misbehavior []abci.Misbehavior) *abci.ResponseFinalizeBlock {
+	c.t.Helper()
+	h := c.height + 1
+	c.times[h] = c.times[c.height].Add(5 * time.Second)
+	res, err := c.app.FinalizeBlock(&abci.RequestFinalizeBlock{
+		Height:            h,
+		Time:              c.times[h],
+		ProposerAddress:   c.proposer,
+		DecidedLastCommit: abci.CommitInfo{Votes: c.lastCommit(h)},
+		Misbehavior:       misbehavior,
+	})
+	require.NoError(c.t, err, "FinalizeBlock at height %d", h)
+	_, err = c.app.Commit()
+	require.NoError(c.t, err, "Commit at height %d", h)
+	c.height = h
+
+	assertNoDuplicatePubKeys(c.t, res.ValidatorUpdates)
+	next := make(map[string]cometSetVal, len(c.sets[h+1]))
+	for k, v := range c.sets[h+1] {
+		next[k] = v
+	}
+	for i, u := range res.ValidatorUpdates {
+		bz, err := u.PubKey.Marshal()
+		require.NoError(c.t, err, "height %d updates[%d] PubKey.Marshal", h, i)
+		if u.Power == 0 {
+			_, ok := next[string(bz)]
+			assert.True(c.t, ok, "height %d updates[%d] zeroes a pubkey CometBFT does not have", h, i)
+			delete(next, string(bz))
+			continue
+		}
+		pk, err := cryptocodec.FromCmtProtoPublicKey(u.PubKey)
+		require.NoError(c.t, err, "height %d updates[%d] FromCmtProtoPublicKey", h, i)
+		next[string(bz)] = cometSetVal{addr: consAddrOf(pk), power: u.Power}
+	}
+	c.sets[h+2] = next
+	return res
+}
+
+func (c *rotationChain) misbehavior(typ abci.MisbehaviorType, pk cryptotypes.PubKey, h int64) abci.Misbehavior {
+	return abci.Misbehavior{
+		Type:             typ,
+		Validator:        abci.Validator{Address: consAddrOf(pk), Power: 1},
+		Height:           h,
+		Time:             c.times[h],
+		TotalVotingPower: 4,
+	}
+}
+
+func (c *rotationChain) outstandingRewards(vals []rotationTestVal) map[string]sdk.DecCoins {
+	rv := map[string]sdk.DecCoins{}
+	for _, v := range vals {
+		rewards, err := c.app.DistrKeeper.GetValidatorOutstandingRewardsCoins(c.ctx(), v.op)
+		require.NoError(c.t, err, "GetValidatorOutstandingRewardsCoins(%s) at height %d", v.op, c.height)
+		rv[v.op.String()] = rewards
+	}
+	return rv
+}
+
+type rotationUpgradeResult struct {
+	chain       *rotationChain
+	vals        []rotationTestVal // vals[0] and vals[1] are rotated
+	before      map[string]stakingtypes.Validator
+	updatesAtH  []abci.ValidatorUpdate
+	rewardsAtH  map[string]sdk.DecCoins
+	rewardsAtH1 map[string]sdk.DecCoins
+}
+
+// driveRotationUpgrade starts a four-validator chain and finalizes blocks through H+3, H being the hibiscus
+// upgrade, which rotates the first two validators' keys. beforeUpgrade runs on committed state after block 1.
+func driveRotationUpgrade(t *testing.T,
+	beforeUpgrade func(c *rotationChain, vals []rotationTestVal),
+	misbehavior func(c *rotationChain, h int64, vals []rotationTestVal) []abci.Misbehavior,
+) *rotationUpgradeResult {
+	t.Helper()
+	const H = rotationUpgradeHeight
+
+	pks := make([]cryptotypes.PubKey, 4)
+	vals := make([]rotationTestVal, len(pks))
+	for i := range pks {
+		pks[i] = ed25519.GenPrivKey().PubKey()
+		vals[i] = rotationTestVal{op: sdk.ValAddress(pks[i].Address()), oldPk: pks[i]}
+	}
+	vals[0].newPk, vals[1].newPk = newConsPubKey(), newConsPubKey()
+
+	defer func(orig map[string][]consKeyRotation) { consKeyRotations = orig }(consKeyRotations)
+	consKeyRotations = map[string][]consKeyRotation{consKeyRotationTestChainID: {
+		{Operator: vals[0].op.String(), OldPubKey: b64Key(vals[0].oldPk), NewPubKey: b64Key(vals[0].newPk)},
+		{Operator: vals[1].op.String(), OldPubKey: b64Key(vals[1].oldPk), NewPubKey: b64Key(vals[1].newPk)},
+	}}
+
+	c := newRotationChain(t, pks)
+	rotatedOld := map[string]bool{consAddrOf(vals[0].oldPk).String(): true, consAddrOf(vals[1].oldPk).String(): true}
+	c.absent = func(h int64, addr sdk.ConsAddress) bool {
+		return (h == H || h == H+1) && rotatedOld[addr.String()]
+	}
+	if beforeUpgrade != nil {
+		beforeUpgrade(c, vals)
+	}
+	if misbehavior == nil {
+		misbehavior = func(*rotationChain, int64, []rotationTestVal) []abci.Misbehavior { return nil }
+	}
+
+	for c.height < H-1 {
+		c.finalize(misbehavior(c, c.height+1, vals))
+	}
+
+	r := &rotationUpgradeResult{chain: c, vals: vals, before: map[string]stakingtypes.Validator{}}
+	ctx := c.ctx()
+	for _, v := range vals {
+		val, err := c.app.StakingKeeper.GetValidator(ctx, v.op)
+		require.NoError(t, err, "GetValidator(%s) before the upgrade", v.op)
+		r.before[v.op.String()] = val
+	}
+	// Scheduled only now: the upgrade module fails any earlier block once the plan's handler is installed.
+	require.NoError(t, c.app.UpgradeKeeper.ScheduleUpgrade(ctx, upgradetypes.Plan{Name: "hibiscus", Height: H}), "ScheduleUpgrade")
+
+	r.updatesAtH = c.finalize(misbehavior(c, H, vals)).ValidatorUpdates
+	doneHeight, err := c.app.UpgradeKeeper.GetDoneHeight(c.ctx(), "hibiscus")
+	require.NoError(t, err, "GetDoneHeight")
+	require.Equal(t, H, doneHeight, "hibiscus done height")
+	r.rewardsAtH = c.outstandingRewards(vals[:2])
+	c.finalize(misbehavior(c, H+1, vals))
+	r.rewardsAtH1 = c.outstandingRewards(vals[:2])
+	c.finalize(misbehavior(c, H+2, vals))
+	c.finalize(misbehavior(c, H+3, vals))
+	return r
+}
+
+// assertCommon checks the updates in block H and the rewards in H+1.
+func (r *rotationUpgradeResult) assertCommon(t *testing.T) {
+	t.Helper()
+	v0, v1 := r.vals[0], r.vals[1]
+	assert.Equal(t, []abci.ValidatorUpdate{
+		cmtUpdate(t, v0.oldPk, 0), cmtUpdate(t, v0.newPk, 1),
+		cmtUpdate(t, v1.oldPk, 0), cmtUpdate(t, v1.newPk, 1),
+	}, r.updatesAtH, "validator updates in block H")
+	for _, v := range r.vals[:2] {
+		op := v.op.String()
+		assert.True(t, r.rewardsAtH1[op].AmountOf(sdk.DefaultBondDenom).GT(r.rewardsAtH[op].AmountOf(sdk.DefaultBondDenom)),
+			"validator %s outstanding rewards in H+1: before %s, after %s", op, r.rewardsAtH[op], r.rewardsAtH1[op])
+	}
+}
+
+func (r *rotationUpgradeResult) assertUntouched(t *testing.T, v rotationTestVal) {
+	t.Helper()
+	ctx := r.chain.ctx()
+	val, err := r.chain.app.StakingKeeper.GetValidator(ctx, v.op)
+	require.NoError(t, err, "GetValidator(%s)", v.op)
+	assert.Equal(t, r.before[v.op.String()].Tokens, val.Tokens, "validator %s tokens", v.op)
+	assert.False(t, val.Jailed, "validator %s jailed", v.op)
+	info, err := r.chain.app.SlashingKeeper.GetValidatorSigningInfo(ctx, consAddrOf(v.newPk))
+	if assert.NoError(t, err, "validator %s new signing info", v.op) {
+		assert.False(t, info.Tombstoned, "validator %s new signing info tombstoned", v.op)
+	}
+}
+
+func TestRotation_BlocksAroundUpgrade(t *testing.T) {
+	const H = rotationUpgradeHeight
+	oldKeyEvidence := func(typ abci.MisbehaviorType) func(c *rotationChain, h int64, vals []rotationTestVal) []abci.Misbehavior {
+		return func(c *rotationChain, h int64, vals []rotationTestVal) []abci.Misbehavior {
+			switch h {
+			case H, H + 1, H + 3:
+				// The old keys were in CometBFT's set through H+1.
+				evHeight := min(h-1, H+1)
+				return []abci.Misbehavior{c.misbehavior(typ, vals[0].oldPk, evHeight), c.misbehavior(typ, vals[1].oldPk, evHeight)}
+			}
+			return nil
+		}
+	}
+
+	for _, typ := range []abci.MisbehaviorType{abci.MisbehaviorType_DUPLICATE_VOTE, abci.MisbehaviorType_LIGHT_CLIENT_ATTACK} {
+		t.Run("old key "+typ.String(), func(t *testing.T) {
+			r := driveRotationUpgrade(t, nil, oldKeyEvidence(typ))
+			r.assertCommon(t)
+			r.assertUntouched(t, r.vals[0])
+			r.assertUntouched(t, r.vals[1])
+		})
+	}
+
+	t.Run("new key DUPLICATE_VOTE", func(t *testing.T) {
+		oldEv := oldKeyEvidence(abci.MisbehaviorType_DUPLICATE_VOTE)
+		r := driveRotationUpgrade(t, nil, func(c *rotationChain, h int64, vals []rotationTestVal) []abci.Misbehavior {
+			var ev []abci.Misbehavior
+			if old := oldEv(c, h, vals); len(old) > 0 {
+				ev = append(ev, old[1])
+			}
+			if h == H+3 {
+				// The new keys took effect at H+2.
+				ev = append(ev, c.misbehavior(abci.MisbehaviorType_DUPLICATE_VOTE, vals[0].newPk, H+2))
+			}
+			return ev
+		})
+		r.assertCommon(t)
+		r.assertUntouched(t, r.vals[1])
+
+		v0 := r.vals[0]
+		ctx := r.chain.ctx()
+		val, err := r.chain.app.StakingKeeper.GetValidator(ctx, v0.op)
+		require.NoError(t, err, "GetValidator(%s)", v0.op)
+		before := r.before[v0.op.String()].Tokens
+		assert.True(t, val.Tokens.LT(before), "validator slashed: tokens %s, before %s", val.Tokens, before)
+		assert.True(t, val.Jailed, "validator jailed")
+		info, err := r.chain.app.SlashingKeeper.GetValidatorSigningInfo(ctx, consAddrOf(v0.newPk))
+		if assert.NoError(t, err, "new signing info") {
+			assert.True(t, info.Tombstoned, "new signing info tombstoned")
+		}
+	})
+}
+
+func TestRotation_BlocksAroundUpgrade_BondedSquatter(t *testing.T) {
+	const H = rotationUpgradeHeight
+	const squatterPower = int64(3)
+	var squatterOp sdk.ValAddress
+	r := driveRotationUpgrade(t, func(c *rotationChain, vals []rotationTestVal) {
+		ctx := c.ctx()
+		sk := c.app.StakingKeeper
+		squatterOp = sdk.ValAddress(secp256k1.GenPrivKey().PubKey().Address())
+		val, err := stakingtypes.NewValidator(squatterOp.String(), vals[0].newPk, stakingtypes.NewDescription("squatter", "", "", "", ""))
+		require.NoError(t, err, "NewValidator")
+		require.NoError(t, sk.SetValidator(ctx, val), "SetValidator")
+		require.NoError(t, sk.SetValidatorByConsAddr(ctx, val), "SetValidatorByConsAddr")
+		require.NoError(t, sk.SetNewValidatorByPowerIndex(ctx, val), "SetNewValidatorByPowerIndex")
+		require.NoError(t, sk.Hooks().AfterValidatorCreated(ctx, squatterOp), "AfterValidatorCreated")
+		bondDenom, err := sk.BondDenom(ctx)
+		require.NoError(t, err, "BondDenom")
+		tokens := sk.TokensFromConsensusPower(ctx, squatterPower)
+		delAddr := sdk.AccAddress(squatterOp)
+		require.NoError(t, testutil.FundAccount(ctx, c.app.BankKeeper, delAddr, sdk.NewCoins(sdk.NewCoin(bondDenom, tokens))), "FundAccount")
+		_, err = sk.Delegate(ctx, delAddr, tokens, stakingtypes.Unbonded, val, true)
+		require.NoError(t, err, "Delegate")
+
+		// The squatter holds no private key for the new pubkey, so nothing signs under it until it is the rotated validator's.
+		squatterAddr := consAddrOf(vals[0].newPk)
+		rotatedAbsent := c.absent
+		c.absent = func(h int64, addr sdk.ConsAddress) bool {
+			return rotatedAbsent(h, addr) || (h < H+3 && addr.Equals(squatterAddr))
+		}
+	}, nil)
+
+	require.NotEmpty(t, squatterOp, "squatter created")
+	c := r.chain
+	v0 := r.vals[0]
+	// Bonded in block 2, so CometBFT has it from height 4: in the last commits of 5 through H+2.
+	for h := int64(5); h <= H+2; h++ {
+		var power int64
+		for _, vote := range c.lastCommit(h) {
+			if bytes.Equal(vote.Validator.Address, consAddrOf(v0.newPk)) {
+				power = vote.Validator.Power
+			}
+		}
+		assert.Equal(t, squatterPower, power, "squatter power in the last commit of height %d", h)
+	}
+
+	r.assertCommon(t)
+	placeholder := cmtUpdate(t, squatterPlaceholderPubKey(squatterOp, 0), 0).PubKey
+	newPk := cmtUpdate(t, v0.newPk, 0).PubKey
+	var newKeyUpdates []abci.ValidatorUpdate
+	for _, u := range r.updatesAtH {
+		assert.False(t, u.PubKey.Equal(placeholder), "block H names the squatter's placeholder key")
+		if u.PubKey.Equal(newPk) {
+			newKeyUpdates = append(newKeyUpdates, u)
+		}
+	}
+	if assert.Len(t, newKeyUpdates, 1, "updates for the new key in block H") {
+		assert.Equal(t, r.before[v0.op.String()].ConsensusPower(sdk.DefaultPowerReduction), newKeyUpdates[0].Power, "new key power in block H")
+	}
+	assert.Contains(t, r.updatesAtH, cmtUpdate(t, v0.oldPk, 0), "block H zeroes the old key")
+
+	ctx := c.ctx()
+	squatter, err := c.app.StakingKeeper.GetValidator(ctx, squatterOp)
+	require.NoError(t, err, "GetValidator(squatter)")
+	assert.True(t, squatter.Jailed, "squatter jailed")
+	cacheCtx, _ := ctx.CacheContext()
+	assert.ErrorIs(t, c.app.SlashingKeeper.Unjail(cacheCtx, squatterOp), slashingtypes.ErrValidatorJailed, "Unjail(squatter)")
+
+	val, err := c.app.StakingKeeper.GetValidator(ctx, v0.op)
+	require.NoError(t, err, "GetValidator(rotated)")
+	assert.False(t, val.Jailed, "rotated validator jailed")
+	assert.Equal(t, r.before[v0.op.String()].Tokens, val.Tokens, "rotated validator tokens")
 }
