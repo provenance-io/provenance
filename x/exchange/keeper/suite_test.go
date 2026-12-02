@@ -53,6 +53,8 @@ type TestSuite struct {
 
 	feeCollector     string
 	feeCollectorAddr sdk.AccAddress
+	exchangeModule   string
+	exchangeAddr     sdk.AccAddress
 
 	accKeeper *MockAccountKeeper
 
@@ -107,6 +109,10 @@ func (s *TestSuite) SetupTest() {
 	s.feeCollector = s.k.GetFeeCollectorName()
 	s.feeCollectorAddr = authtypes.NewModuleAddress(s.feeCollector)
 	s.addAddrLookup(s.feeCollectorAddr, "feeCollectorAddr")
+
+	s.exchangeModule = exchange.ModuleName
+	s.exchangeAddr = authtypes.NewModuleAddress(s.exchangeModule)
+	s.addAddrLookup(s.exchangeAddr, "exchangeAddr")
 }
 
 func TestKeeperTestSuite(t *testing.T) {

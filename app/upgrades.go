@@ -14,9 +14,11 @@ import (
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
 
+	"github.com/provenance-io/provenance/x/exchange"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
@@ -72,6 +74,8 @@ var upgrades = map[string]appUpgrade{
 				return nil, err
 			}
 
+			createExchangeModuleAccount(ctx, app)
+
 			return vm, nil
 		},
 	},
@@ -102,6 +106,8 @@ var upgrades = map[string]appUpgrade{
 			if err = deleteScopelessSessions(ctx, app); err != nil {
 				return nil, err
 			}
+
+			createExchangeModuleAccount(ctx, app)
 
 			return vm, nil
 		},
@@ -490,4 +496,25 @@ func deleteScopelessSessions(ctx sdk.Context, app *App) error {
 
 	ctx.Logger().Info("Done deleting sessions without a scope.")
 	return nil
+}
+
+// createExchangeModuleAccount makes sure the exchange module account exists and is a module account.
+// If a non-module account already exists at that address (e.g. someone sent funds there), it is
+// converted into the module account, keeping its account number and sequence (and balance).
+func createExchangeModuleAccount(ctx sdk.Context, app *App) {
+	ctx.Logger().Info("Creating exchange module account.")
+	addr := authtypes.NewModuleAddress(exchange.ModuleName)
+	acct := app.AccountKeeper.GetAccount(ctx, addr)
+	switch acct.(type) {
+	case nil:
+		app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName) // Creates and stores it.
+		ctx.Logger().Info("Exchange module account created.")
+	case sdk.ModuleAccountI:
+		ctx.Logger().Info("Exchange module account already exists.")
+	default:
+		ctx.Logger().Info(fmt.Sprintf("Converting existing %T at %s into the exchange module account.", acct, addr))
+		baseAcct := authtypes.NewBaseAccount(addr, nil, acct.GetAccountNumber(), acct.GetSequence())
+		app.AccountKeeper.SetModuleAccount(ctx, authtypes.NewModuleAccount(baseAcct, exchange.ModuleName))
+	}
+	ctx.Logger().Info("Done creating exchange module account.")
 }

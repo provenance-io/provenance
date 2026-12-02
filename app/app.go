@@ -209,6 +209,7 @@ var (
 		wasmtypes.ModuleName:      {authtypes.Burner},
 		metadatatypes.ModuleName:  {authtypes.Minter, authtypes.Burner},
 		nft.ModuleName:            nil,
+		exchange.ModuleName:       nil,
 	}
 )
 
@@ -553,6 +554,7 @@ func New(
 		authtypes.NewModuleAddress(distrtypes.ModuleName),          // Allow fee denoms to be restricted coins.
 		authtypes.NewModuleAddress(stakingtypes.BondedPoolName),    // Allow bond denom to be a restricted coin.
 		authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName), // Allow bond denom to be a restricted coin.
+		authtypes.NewModuleAddress(exchange.ModuleName),            // Allow collecting exchange fees in restricted coins.
 	}
 
 	markerKeeper := markerkeeper.NewKeeper(
@@ -589,7 +591,7 @@ func New(
 	app.ExchangeKeeper = exchangekeeper.NewKeeper(
 		appCodec, keys[exchange.StoreKey], authtypes.FeeCollectorName,
 		app.AccountKeeper, app.AttributeKeeper, app.BankKeeper, app.HoldKeeper, app.MarkerKeeper,
-		app.MetadataKeeper,
+		app.MetadataKeeper, pioconfig.GetProvConfig().FeeDenom,
 	)
 
 	// MarkerKeeper needs ExchangeKeeper for the MsgWithdrawRequest commitment feature.
@@ -1015,6 +1017,7 @@ func (app *App) setAnteHandler() {
 			FlatFeesKeeper:      app.FlatFeesKeeper,
 			CircuitKeeper:       &app.CircuitKeeper,
 			SigGasConsumer:      ante.DefaultSigVerificationGasConsumer,
+			FeeDenom:            pioconfig.GetProvConfig().FeeDenom,
 		})
 	if err != nil {
 		panic(err)
