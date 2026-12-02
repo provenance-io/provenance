@@ -221,9 +221,10 @@ func rotateConsensusKeys(ctx sdk.Context, app *App, table map[string][]consKeyRo
 	ctx.Logger().Info(fmt.Sprintf("Rotated %d of %d consensus keys.", len(app.consKeyRotationsApplied), len(entries)))
 }
 
-// checkEvidenceMaxAge logs an error if evidence can outlive a removed validator's old-key alias.
-// A rotated validator can be fully removed after the unbonding time, and evidence for an
-// alias that no longer resolves makes BeginBlock error.
+// checkEvidenceMaxAge logs the evidence age limits and an error if evidence can outlive a removed validator's
+// old-key alias. A rotated validator can be fully removed after the unbonding time, and evidence for an
+// alias that no longer resolves makes BeginBlock error. Evidence is stale only once both its age in time
+// and its age in blocks exceed their limits, so MaxAgeNumBlocks matters as much as MaxAgeDuration.
 func checkEvidenceMaxAge(ctx sdk.Context, app *App) {
 	cp, err := app.ConsensusParamsKeeper.ParamsStore.Get(ctx)
 	if err != nil {
@@ -238,10 +239,13 @@ func checkEvidenceMaxAge(ctx sdk.Context, app *App) {
 		ctx.Logger().Error(fmt.Sprintf("Could not get unbonding time to check evidence max age: %v.", err))
 		return
 	}
+	ctx.Logger().Info(fmt.Sprintf("Consensus key rotation: evidence max age duration %s, evidence max age blocks %d, unbonding time %s. "+
+		"The operator must confirm that both evidence limits elapse before a rotated validator could be removed.",
+		cp.Evidence.MaxAgeDuration, cp.Evidence.MaxAgeNumBlocks, unbonding))
 	if cp.Evidence.MaxAgeDuration >= unbonding {
-		ctx.Logger().Error(fmt.Sprintf("Consensus key rotation: evidence max age duration %s is not shorter than unbonding time %s "+
-			"(evidence max age blocks %d, check it too); old consensus address aliases may dangle while evidence for them is still valid.",
-			cp.Evidence.MaxAgeDuration, unbonding, cp.Evidence.MaxAgeNumBlocks))
+		ctx.Logger().Error(fmt.Sprintf("Consensus key rotation: evidence max age duration %s is not shorter than unbonding time %s; "+
+			"old consensus address aliases may dangle while evidence for them is still valid.",
+			cp.Evidence.MaxAgeDuration, unbonding))
 	}
 }
 

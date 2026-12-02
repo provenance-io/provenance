@@ -655,21 +655,54 @@ func (s *ConsKeyRotationTestSuite) TestRotate_EvidenceAgeWarning() {
 	}
 	unbonding, err := s.app.StakingKeeper.UnbondingTime(s.ctx)
 	s.Require().NoError(err, "UnbondingTime")
-	s.setEvidenceMaxAge(unbonding-time.Hour, 100)
-	logOut := s.rotate(table)
-	s.Assert().NotContains(logOut, "ERR", "max age shorter than unbonding: log has no errors")
 
-	s.setEvidenceMaxAge(unbonding, 12345)
-	logOut = s.rotate(table)
-	var evidenceErr string
-	for _, line := range splitLogOutput(logOut) {
-		if strings.Contains(line, "ERR") && strings.Contains(line, "evidence") {
-			evidenceErr = line
+	evidenceLines := func(logOut string) (info, errLine string) {
+		for _, line := range splitLogOutput(logOut) {
+			switch {
+			case strings.Contains(line, "ERR") && strings.Contains(line, "evidence"):
+				errLine = line
+			case strings.Contains(line, "INF") && strings.Contains(line, "evidence"):
+				info = line
+			}
+		}
+		return info, errLine
+	}
+	assertInfo := func(info string, maxAge time.Duration, blocks int64) {
+		if s.Assert().NotEmpty(info, "info log about evidence age limits") {
+			s.Assert().Contains(info, maxAge.String(), "info log includes MaxAgeDuration")
+			s.Assert().Contains(info, fmt.Sprint(blocks), "info log includes MaxAgeNumBlocks")
+			s.Assert().Contains(info, unbonding.String(), "info log includes unbonding time")
+			s.Assert().Contains(info, "confirm", "info log asks the operator to confirm")
 		}
 	}
-	if s.Assert().NotEmpty(evidenceErr, "max age equal to unbonding: error log about evidence max age") {
-		s.Assert().Contains(evidenceErr, "12345", "error log includes MaxAgeNumBlocks")
+
+	s.setEvidenceMaxAge(unbonding-time.Hour, 100)
+	info, errLine := evidenceLines(s.rotate(table))
+	assertInfo(info, unbonding-time.Hour, 100)
+	s.Assert().Empty(errLine, "max age shorter than unbonding: no error log about evidence")
+
+	s.setEvidenceMaxAge(unbonding, 12345)
+	info, errLine = evidenceLines(s.rotate(table))
+	assertInfo(info, unbonding, 12345)
+	s.Assert().NotEmpty(errLine, "max age equal to unbonding: error log about evidence max age")
+}
+
+func (s *ConsKeyRotationTestSuite) TestRotate_EvidenceParamsNil() {
+	val, oldPriv := s.createBondedValidator(10)
+	op := s.GetOperator(val)
+	table := map[string][]consKeyRotation{
+		consKeyRotationTestChainID: {{Operator: op.String(), OldPubKey: b64Key(oldPriv.PubKey()), NewPubKey: b64Key(newConsPubKey())}},
 	}
+	cp, err := s.app.ConsensusParamsKeeper.ParamsStore.Get(s.ctx)
+	s.Require().NoError(err, "get consensus params")
+	cp.Evidence = nil
+	s.Require().NoError(s.app.ConsensusParamsKeeper.ParamsStore.Set(s.ctx, cp), "set consensus params")
+
+	logOut := s.rotate(table)
+	for _, line := range splitLogOutput(logOut) {
+		s.Assert().NotContains(line, "evidence", "log line with nil evidence params")
+	}
+	s.Assert().Contains(logOut, "Rotated 1 of 1 consensus keys.", "rotation still runs")
 }
 
 var consKeyRotationChainPrefixes = map[string]string{
