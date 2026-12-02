@@ -19,6 +19,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
@@ -40,8 +41,9 @@ type parsedConsKeyRotation struct {
 
 // parseConsKeyRotations returns the usable entries and one error per rejected entry.
 // Entries sharing an operator or a pubkey (in any role) are all rejected, since the
-// intended rotation is ambiguous. Never panics on bad input.
-func parseConsKeyRotations(entries []consKeyRotation) ([]parsedConsKeyRotation, []error) {
+// intended rotation is ambiguous. Never panics on bad input. Operators must carry valoperPrefix,
+// which is passed rather than read from the global config so the table can be checked per chain.
+func parseConsKeyRotations(entries []consKeyRotation, valoperPrefix string) ([]parsedConsKeyRotation, []error) {
 	type result struct {
 		parsed parsedConsKeyRotation
 		err    error
@@ -51,7 +53,7 @@ func parseConsKeyRotations(entries []consKeyRotation) ([]parsedConsKeyRotation, 
 	operatorCount := map[string]int{}
 	keyCount := map[string]int{}
 	for i, e := range entries {
-		p, err := parseConsKeyRotation(e)
+		p, err := parseConsKeyRotation(e, valoperPrefix)
 		results[i] = result{parsed: p, err: err}
 		if err != nil {
 			continue
@@ -84,11 +86,18 @@ func parseConsKeyRotations(entries []consKeyRotation) ([]parsedConsKeyRotation, 
 	return parsed, errs
 }
 
-func parseConsKeyRotation(e consKeyRotation) (parsedConsKeyRotation, error) {
-	operator, err := sdk.ValAddressFromBech32(e.Operator)
+func parseConsKeyRotation(e consKeyRotation, valoperPrefix string) (parsedConsKeyRotation, error) {
+	hrp, bz, err := bech32.DecodeAndConvert(e.Operator)
 	if err != nil {
 		return parsedConsKeyRotation{}, fmt.Errorf("invalid operator %q: %w", e.Operator, err)
 	}
+	if hrp != valoperPrefix {
+		return parsedConsKeyRotation{}, fmt.Errorf("invalid operator %q: prefix %q, want %q", e.Operator, hrp, valoperPrefix)
+	}
+	if err = sdk.VerifyAddressFormat(bz); err != nil {
+		return parsedConsKeyRotation{}, fmt.Errorf("invalid operator %q: %w", e.Operator, err)
+	}
+	operator := sdk.ValAddress(bz)
 	oldKey, err := parseConsPubKey(e.OldPubKey)
 	if err != nil {
 		return parsedConsKeyRotation{}, fmt.Errorf("invalid old pubkey: %w", err)
@@ -208,7 +217,7 @@ func rotateConsensusKeys(ctx sdk.Context, app *App, table map[string][]consKeyRo
 	ctx.Logger().Info(fmt.Sprintf("Rotating consensus keys: %d entries.", len(entries)))
 	checkEvidenceMaxAge(ctx, app)
 
-	parsed, errs := parseConsKeyRotations(entries)
+	parsed, errs := parseConsKeyRotations(entries, sdk.GetConfig().GetBech32ValidatorAddrPrefix())
 	for _, err := range errs {
 		ctx.Logger().Error(fmt.Sprintf("Skipping consensus key rotation %v.", err))
 	}

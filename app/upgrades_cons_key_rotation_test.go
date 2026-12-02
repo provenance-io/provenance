@@ -26,6 +26,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -706,36 +707,28 @@ func (s *ConsKeyRotationTestSuite) TestRotate_EvidenceParamsNil() {
 }
 
 var consKeyRotationChainPrefixes = map[string]string{
-	"pio-mainnet-1": AccountAddressPrefixMainNet + "valoper1",
-	"pio-testnet-1": AccountAddressPrefixTestNet + "valoper1",
+	"pio-mainnet-1": AccountAddressPrefixMainNet + "valoper",
+	"pio-testnet-1": AccountAddressPrefixTestNet + "valoper",
 }
 
-// Operator prefixes are checked on the raw string: parsing uses whichever prefix the process configured.
 func consKeyRotationTableProblems(table map[string][]consKeyRotation) []string {
 	var problems []string
 	for chainID, entries := range table {
 		valoperPrefix, known := consKeyRotationChainPrefixes[chainID]
 		if !known {
 			problems = append(problems, fmt.Sprintf("unknown chain id %q", chainID))
+			continue
 		}
 		if len(entries) == 0 {
 			problems = append(problems, fmt.Sprintf("%s: no entries", chainID))
 			continue
 		}
-		parsed, errs := parseConsKeyRotations(entries)
+		parsed, errs := parseConsKeyRotations(entries, valoperPrefix)
 		for _, err := range errs {
 			problems = append(problems, fmt.Sprintf("%s: %v", chainID, err))
 		}
 		if len(errs) == 0 && len(parsed) != len(entries) {
 			problems = append(problems, fmt.Sprintf("%s: parsed %d of %d entries", chainID, len(parsed), len(entries)))
-		}
-		if !known {
-			continue
-		}
-		for i, e := range entries {
-			if !strings.HasPrefix(e.Operator, valoperPrefix) {
-				problems = append(problems, fmt.Sprintf("%s: entry %d operator %q does not start with %q", chainID, i, e.Operator, valoperPrefix))
-			}
 		}
 	}
 	return problems
@@ -745,21 +738,34 @@ func TestConsKeyRotationsTable(t *testing.T) {
 	assert.Empty(t, consKeyRotationTableProblems(consKeyRotations), "consKeyRotations")
 }
 
-func TestConsKeyRotationsTable_RejectsBadTables(t *testing.T) {
-	// Parsing uses the process-wide prefix, so this operator is valid to the parser and wrong for both chains.
-	op := sdk.ValAddress(ed25519.GenPrivKey().PubKey().Address()).String()
-	good := consKeyRotation{Operator: op, OldPubKey: b64Key(newConsPubKey()), NewPubKey: b64Key(newConsPubKey())}
-	badPubKey := consKeyRotation{Operator: op, OldPubKey: "not base64!", NewPubKey: b64Key(newConsPubKey())}
+func TestConsKeyRotationsTable_Checks(t *testing.T) {
+	entryWithPrefix := func(prefix string) consKeyRotation {
+		op, err := bech32.ConvertAndEncode(prefix, ed25519.GenPrivKey().PubKey().Address())
+		require.NoError(t, err, "ConvertAndEncode(%q)", prefix)
+		return consKeyRotation{Operator: op, OldPubKey: b64Key(newConsPubKey()), NewPubKey: b64Key(newConsPubKey())}
+	}
+	mainnetEntry := entryWithPrefix("pbvaloper")
+	testnetEntry := entryWithPrefix("tpvaloper")
+	badPubKey := entryWithPrefix("tpvaloper")
+	badPubKey.OldPubKey = "not base64!"
+
+	t.Run("valid table", func(t *testing.T) {
+		table := map[string][]consKeyRotation{
+			"pio-mainnet-1": {mainnetEntry},
+			"pio-testnet-1": {testnetEntry},
+		}
+		assert.Empty(t, consKeyRotationTableProblems(table), "problems")
+	})
 
 	tests := []struct {
 		name  string
 		table map[string][]consKeyRotation
 		want  string
 	}{
-		{"unknown chain id", map[string][]consKeyRotation{"pio-mainet-1": {good}}, "unknown chain id"},
+		{"unknown chain id", map[string][]consKeyRotation{"pio-mainet-1": {mainnetEntry}}, "unknown chain id"},
 		{"empty entry list", map[string][]consKeyRotation{"pio-testnet-1": {}}, "no entries"},
 		{"unparseable pubkey", map[string][]consKeyRotation{"pio-testnet-1": {badPubKey}}, "invalid old pubkey"},
-		{"wrong operator prefix", map[string][]consKeyRotation{"pio-mainnet-1": {good}}, "does not start with"},
+		{"wrong operator prefix", map[string][]consKeyRotation{"pio-mainnet-1": {testnetEntry}}, "prefix"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -776,6 +782,7 @@ func (s *ConsKeyRotationTestSuite) GetOperator(val stakingtypes.Validator) sdk.V
 }
 
 func TestParseConsKeyRotations(t *testing.T) {
+	valoperPrefix := sdk.GetConfig().GetBech32ValidatorAddrPrefix()
 	newKey := func() string {
 		return base64.StdEncoding.EncodeToString(ed25519.GenPrivKey().PubKey().Bytes())
 	}
@@ -788,7 +795,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 
 	t.Run("valid entry parses", func(t *testing.T) {
 		e := entry()
-		got, errs := parseConsKeyRotations([]consKeyRotation{e})
+		got, errs := parseConsKeyRotations([]consKeyRotation{e}, valoperPrefix)
 		require.Empty(t, errs)
 		require.Len(t, got, 1)
 		assert.Equal(t, e.Operator, got[0].Operator.String())
@@ -797,7 +804,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 	})
 
 	t.Run("empty input", func(t *testing.T) {
-		got, errs := parseConsKeyRotations(nil)
+		got, errs := parseConsKeyRotations(nil, valoperPrefix)
 		assert.Empty(t, got)
 		assert.Empty(t, errs)
 	})
@@ -808,6 +815,11 @@ func TestParseConsKeyRotations(t *testing.T) {
 		wantErr string
 	}{
 		{"bad bech32 operator", func(e *consKeyRotation) { e.Operator = "notbech32" }, "operator"},
+		{"wrong operator prefix", func(e *consKeyRotation) {
+			op, err := bech32.ConvertAndEncode("tpvaloper", ed25519.GenPrivKey().PubKey().Address())
+			require.NoError(t, err, "ConvertAndEncode")
+			e.Operator = op
+		}, "prefix"},
 		{"bad base64 old", func(e *consKeyRotation) { e.OldPubKey = "!!!not-base64!!!" }, "old"},
 		{"bad base64 new", func(e *consKeyRotation) { e.NewPubKey = "!!!not-base64!!!" }, "new"},
 		{"short old key", func(e *consKeyRotation) {
@@ -822,7 +834,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := entry()
 			tc.mutate(&e)
-			got, errs := parseConsKeyRotations([]consKeyRotation{e})
+			got, errs := parseConsKeyRotations([]consKeyRotation{e}, valoperPrefix)
 			assert.Empty(t, got)
 			require.Len(t, errs, 1)
 			assert.ErrorContains(t, errs[0], tc.wantErr)
@@ -846,7 +858,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 			e1, e2, good := entry(), entry(), entry()
 			tc.a(shared, &e1)
 			tc.b(shared, &e2)
-			got, errs := parseConsKeyRotations([]consKeyRotation{e1, good, e2})
+			got, errs := parseConsKeyRotations([]consKeyRotation{e1, good, e2}, valoperPrefix)
 			require.Len(t, got, 1)
 			assert.Equal(t, good.Operator, got[0].Operator.String())
 			assert.Len(t, errs, 2)
@@ -856,7 +868,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 	t.Run("duplicate operator rejects both", func(t *testing.T) {
 		e1, e2, good := entry(), entry(), entry()
 		e2.Operator = e1.Operator
-		got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2, good})
+		got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2, good}, valoperPrefix)
 		require.Len(t, got, 1)
 		assert.Equal(t, good.Operator, got[0].Operator.String())
 		assert.Len(t, errs, 2)
@@ -868,7 +880,7 @@ func TestParseConsKeyRotations(t *testing.T) {
 		badOp.Operator = "nope"
 		same := entry()
 		same.NewPubKey = same.OldPubKey
-		got, errs := parseConsKeyRotations([]consKeyRotation{good1, badOp, good2, same})
+		got, errs := parseConsKeyRotations([]consKeyRotation{good1, badOp, good2, same}, valoperPrefix)
 		require.Len(t, got, 2)
 		assert.Equal(t, good1.Operator, got[0].Operator.String())
 		assert.Equal(t, good2.Operator, got[1].Operator.String())
@@ -891,14 +903,14 @@ func TestParseConsKeyRotations(t *testing.T) {
 			e1, e2 := entry(), entry()
 			e1.OldPubKey = shared
 			e2.NewPubKey = alt
-			got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2})
+			got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2}, valoperPrefix)
 			assert.Empty(t, got, name)
 			assert.Len(t, errs, 2, name)
 		}
 
 		e1, e2 := entry(), entry()
 		e2.Operator = strings.ToUpper(e1.Operator)
-		got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2})
+		got, errs := parseConsKeyRotations([]consKeyRotation{e1, e2}, valoperPrefix)
 		assert.Empty(t, got, "uppercase operator")
 		assert.Len(t, errs, 2, "uppercase operator")
 	})
