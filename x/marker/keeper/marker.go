@@ -762,7 +762,7 @@ func (k Keeper) TransferCoin(ctx sdk.Context, from, to, admin sdk.AccAddress, am
 			// We assume that a marker account cannot issue an authz grant.
 			// That means we don't need to check for withdraw access on any from marker account here.
 			// If the from is a marker account this authz check will fail and return an error.
-			err = k.authzHandler(ctx, admin, from, to, amount)
+			err = k.authzHandler(ctx, admin, from, to, amount, false)
 			if err != nil {
 				return err
 			}
@@ -868,7 +868,7 @@ func (k Keeper) IbcTransferCoin(
 		return err
 	}
 	if !admin.Equals(sender) {
-		err = k.authzHandler(ctx, admin, sender, to, token)
+		err = k.authzHandler(ctx, admin, sender, to, token, true)
 		if err != nil {
 			return err
 		}
@@ -906,11 +906,19 @@ func (k Keeper) IbcTransferCoin(
 	return ctx.EventManager().EmitTypedEvent(markerIbcTransferEvent)
 }
 
-func (k Keeper) authzHandler(ctx sdk.Context, admin, from, to sdk.AccAddress, amount sdk.Coin) error {
+// authzHandler checks (and updates) the MarkerTransferAuthorization that from has granted to admin.
+// If isIBC is true, a grant with an allow list is rejected because the counterparty chain (and any memo-based
+// middleware there, e.g. packet forwarding) ultimately decides who receives the funds, so the allow list can't be enforced.
+func (k Keeper) authzHandler(ctx sdk.Context, admin, from, to sdk.AccAddress, amount sdk.Coin, isIBC bool) error {
 	markerAuth := types.MarkerTransferAuthorization{}
 	authorization, expireTime := k.authzKeeper.GetAuthorization(ctx, admin, from, markerAuth.MsgTypeURL())
 	if authorization == nil {
 		return fmt.Errorf("%s account has not been granted authority to withdraw from %s account", admin, from)
+	}
+	if isIBC {
+		if mta, ok := authorization.(*types.MarkerTransferAuthorization); ok && len(mta.AllowList) > 0 {
+			return fmt.Errorf("%s account cannot ibc transfer funds from %s account using a grant with an allow list", admin, from)
+		}
 	}
 	accept, err := authorization.Accept(ctx, &types.MsgTransferRequest{Amount: amount, ToAddress: to.String(), FromAddress: from.String()})
 	switch {
