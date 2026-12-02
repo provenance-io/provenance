@@ -20,7 +20,6 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
 
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/provenance-io/provenance/x/exchange"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
@@ -111,7 +110,11 @@ var upgrades = map[string]appUpgrade{
 			}
 
 			createExchangeModuleAccount(ctx, app)
+
 			prepareAffectedAccountsForRecovery(ctx, app, getAffectedAccountsForRecovery())
+
+			unsanctionAccounts(ctx, app, getAccountsToUnsanction())
+
 			return vm, nil
 		},
 	},
@@ -790,6 +793,52 @@ var affectedAccounts = []string{
 func getAffectedAccountsForRecovery() []sdk.AccAddress {
 	rv := make([]sdk.AccAddress, 0, len(affectedAccounts))
 	for _, str := range affectedAccounts {
+		addr, err := sdk.AccAddressFromBech32(str)
+		if err == nil {
+			rv = append(rv, addr)
+		}
+	}
+
+	return rv
+}
+
+// unsanctionAccounts removes the sanction (and any temporary sanction entries) from each of the provided accounts.
+// Errors are logged and processing moves on, so one problem doesn't stop the rest.
+func unsanctionAccounts(ctx sdk.Context, app *App, addrs []sdk.AccAddress) {
+	ctx.Logger().Info("Unsanctioning accounts.")
+	ctx.Logger().Info(fmt.Sprintf("Identified %d accounts to unsanction.", len(addrs)))
+
+	unsanctioned := 0
+	for _, addr := range addrs {
+		if !app.SanctionKeeper.IsSanctionedAddr(ctx, addr) && !hasTempSanctionEntry(ctx, app, addr) {
+			ctx.Logger().Info(fmt.Sprintf("Account %s is not sanctioned.", addr))
+			continue
+		}
+
+		unsanctionCtx, writeUnsanction := ctx.CacheContext()
+		if err := app.SanctionKeeper.UnsanctionAddresses(unsanctionCtx, addr); err != nil {
+			ctx.Logger().Error(fmt.Sprintf("Failed to unsanction %s: %s.", addr, err.Error()))
+			continue
+		}
+		writeUnsanction()
+		unsanctioned++
+		ctx.Logger().Info(fmt.Sprintf("Unsanctioned %s.", addr))
+	}
+
+	ctx.Logger().Info(fmt.Sprintf("Done unsanctioning accounts. Accounts unsanctioned: %d.", unsanctioned))
+}
+
+// accountsToUnsanction are the mainnet accounts to unsanction.
+var accountsToUnsanction = []string{
+	"pb12gskqd0qtwnhg7umn744rpn6032wsy67r6d5fm",
+}
+
+// getAccountsToUnsanction returns the accountsToUnsanction as addresses.
+func getAccountsToUnsanction() []sdk.AccAddress {
+	rv := make([]sdk.AccAddress, 0, len(accountsToUnsanction))
+	for _, str := range accountsToUnsanction {
+		// This will give an error if not on mainnet (where the HRP is "pb").
+		// If that happens, we ignore the errors and essentially end up with an empty list.
 		addr, err := sdk.AccAddressFromBech32(str)
 		if err == nil {
 			rv = append(rv, addr)
