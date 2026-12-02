@@ -9,9 +9,13 @@ import (
 	"fmt"
 	"time"
 
+	abci "github.com/cometbft/cometbft/abci/types"
+	cmtprotocrypto "github.com/cometbft/cometbft/proto/tendermint/crypto"
+
 	evidencetypes "cosmossdk.io/x/evidence/types"
 
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	cryptocodec "github.com/cosmos/cosmos-sdk/crypto/codec"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -116,6 +120,78 @@ type appliedConsKeyRotation struct {
 	WasInSet             bool               // had LastValidatorPower when the handler ran
 	SquatterPlaceholder  cryptotypes.PubKey // nil when there was no squatter
 	SquatterWasInSet     bool
+}
+
+// mergeConsKeyRotationUpdates rewrites staking's updates for the upgrade block. powerOf returns the
+// operator's LastValidatorPower and whether it has one.
+//
+// Staking emits nothing for a same-power key swap, and names a validator leaving the set by its
+// current key, which for a rotated validator or an evicted squatter CometBFT has never seen.
+func mergeConsKeyRotationUpdates(updates []abci.ValidatorUpdate, applied []appliedConsKeyRotation,
+	powerOf func(sdk.ValAddress) (int64, bool)) ([]abci.ValidatorUpdate, error) {
+	type rotationKeys struct {
+		oldPk, newPk, placeholder cmtprotocrypto.PublicKey
+		hasPlaceholder            bool
+	}
+	keys := make([]rotationKeys, len(applied))
+	for i, a := range applied {
+		var err error
+		if keys[i].oldPk, err = cryptocodec.ToCmtProtoPublicKey(a.OldPubKey); err != nil {
+			return nil, fmt.Errorf("validator %s old pubkey: %w", a.Operator, err)
+		}
+		if keys[i].newPk, err = cryptocodec.ToCmtProtoPublicKey(a.NewPubKey); err != nil {
+			return nil, fmt.Errorf("validator %s new pubkey: %w", a.Operator, err)
+		}
+		if a.SquatterPlaceholder != nil {
+			if keys[i].placeholder, err = cryptocodec.ToCmtProtoPublicKey(a.SquatterPlaceholder); err != nil {
+				return nil, fmt.Errorf("validator %s squatter placeholder pubkey: %w", a.Operator, err)
+			}
+			keys[i].hasPlaceholder = true
+		}
+	}
+
+	stakingNew := make([]*abci.ValidatorUpdate, len(applied))
+	rv := make([]abci.ValidatorUpdate, 0, len(updates)+2*len(applied))
+	for _, u := range updates {
+		claimed := false
+		for i, k := range keys {
+			switch {
+			case u.PubKey.Equal(k.newPk):
+				stakingNew[i] = &u
+				claimed = true
+			// CometBFT never had the placeholder.
+			case k.hasPlaceholder && u.PubKey.Equal(k.placeholder):
+				claimed = true
+			// No validator holds the old key, so staking cannot name it; dropped anyway since {old, 0} is appended.
+			case applied[i].WasInSet && u.PubKey.Equal(k.oldPk):
+				claimed = true
+			}
+		}
+		if !claimed {
+			rv = append(rv, u)
+		}
+	}
+
+	for i, a := range applied {
+		if a.WasInSet {
+			rv = append(rv, abci.ValidatorUpdate{PubKey: keys[i].oldPk, Power: 0})
+		}
+		// CometBFT rejects zeroing a key it does not have, and it has the new key only if the squatter held it in the set.
+		power, send := int64(0), a.SquatterWasInSet
+		switch su := stakingNew[i]; {
+		case su != nil:
+			power = su.Power
+			send = send || su.Power > 0
+		case a.WasInSet:
+			if p, ok := powerOf(a.Operator); ok && p > 0 {
+				power, send = p, true
+			}
+		}
+		if send {
+			rv = append(rv, abci.ValidatorUpdate{PubKey: keys[i].newPk, Power: power})
+		}
+	}
+	return rv, nil
 }
 
 // rotateConsensusKeys applies the entries for ctx.ChainID() from table and records the result on app.

@@ -11,11 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 
 	"cosmossdk.io/math"
 
+	cryptocodec "github.com/cosmos/cosmos-sdk/crypto/codec"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
+	kmultisig "github.com/cosmos/cosmos-sdk/crypto/keys/multisig"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -878,4 +881,192 @@ func (s *ConsKeyRotationTestSuite) TestSquatter_HolderIsAlias() {
 	}
 	s.Assert().NotEmpty(skipLine, "error log naming the skipped entry's operator")
 	s.Assert().NotContains(logOut, "Evicted", "log reports no eviction")
+}
+
+func cmtUpdate(t *testing.T, pk cryptotypes.PubKey, power int64) abci.ValidatorUpdate {
+	t.Helper()
+	cpk, err := cryptocodec.ToCmtProtoPublicKey(pk)
+	require.NoError(t, err, "ToCmtProtoPublicKey")
+	return abci.ValidatorUpdate{PubKey: cpk, Power: power}
+}
+
+// assertNoDuplicatePubKeys fails if updates names one pubkey twice, which CometBFT rejects.
+func assertNoDuplicatePubKeys(t *testing.T, updates []abci.ValidatorUpdate) {
+	t.Helper()
+	seen := map[string]bool{}
+	for i, u := range updates {
+		bz, err := u.PubKey.Marshal()
+		require.NoError(t, err, "updates[%d] PubKey.Marshal", i)
+		assert.False(t, seen[string(bz)], "updates[%d] names a pubkey already in the list", i)
+		seen[string(bz)] = true
+	}
+}
+
+func TestMergeConsKeyRotationUpdates(t *testing.T) {
+	op1 := sdk.ValAddress(secp256k1.GenPrivKey().PubKey().Address())
+	op2 := sdk.ValAddress(secp256k1.GenPrivKey().PubKey().Address())
+	old1, new1, ph1 := newConsPubKey(), newConsPubKey(), newConsPubKey()
+	old2, new2 := newConsPubKey(), newConsPubKey()
+	other1, other2 := newConsPubKey(), newConsPubKey()
+	u := func(pk cryptotypes.PubKey, power int64) abci.ValidatorUpdate { return cmtUpdate(t, pk, power) }
+
+	rotated := func(inSet bool) appliedConsKeyRotation {
+		return appliedConsKeyRotation{Operator: op1, OldPubKey: old1, NewPubKey: new1, WasInSet: inSet}
+	}
+	squatted := func(inSet, squatterInSet bool) appliedConsKeyRotation {
+		a := rotated(inSet)
+		a.SquatterPlaceholder = ph1
+		a.SquatterWasInSet = squatterInSet
+		return a
+	}
+
+	tests := []struct {
+		name    string
+		updates []abci.ValidatorUpdate
+		applied []appliedConsKeyRotation
+		powers  map[string]int64
+		want    []abci.ValidatorUpdate
+	}{
+		{
+			name:    "in set, staking silent",
+			applied: []appliedConsKeyRotation{rotated(true)},
+			powers:  map[string]int64{op1.String(): 10},
+			want:    []abci.ValidatorUpdate{u(old1, 0), u(new1, 10)},
+		},
+		{
+			name:    "in set, staking emitted new with a new power",
+			updates: []abci.ValidatorUpdate{u(new1, 12)},
+			applied: []appliedConsKeyRotation{rotated(true)},
+			powers:  map[string]int64{op1.String(): 12},
+			want:    []abci.ValidatorUpdate{u(old1, 0), u(new1, 12)},
+		},
+		{
+			name:    "in set, staking emitted new with zero power (left the set)",
+			updates: []abci.ValidatorUpdate{u(new1, 0)},
+			applied: []appliedConsKeyRotation{rotated(true)},
+			want:    []abci.ValidatorUpdate{u(old1, 0)},
+		},
+		{
+			name:    "not in set, staking silent",
+			applied: []appliedConsKeyRotation{rotated(false)},
+			want:    nil,
+		},
+		{
+			name:    "not in set, staking emitted new (joined the set)",
+			updates: []abci.ValidatorUpdate{u(new1, 7)},
+			applied: []appliedConsKeyRotation{rotated(false)},
+			powers:  map[string]int64{op1.String(): 7},
+			want:    []abci.ValidatorUpdate{u(new1, 7)},
+		},
+		{
+			name:    "bonded squatter, rotated validator in set",
+			updates: []abci.ValidatorUpdate{u(ph1, 0)},
+			applied: []appliedConsKeyRotation{squatted(true, true)},
+			powers:  map[string]int64{op1.String(): 10},
+			want:    []abci.ValidatorUpdate{u(old1, 0), u(new1, 10)},
+		},
+		{
+			name:    "bonded squatter, rotated validator not in set",
+			updates: []abci.ValidatorUpdate{u(ph1, 0)},
+			applied: []appliedConsKeyRotation{squatted(false, true)},
+			want:    []abci.ValidatorUpdate{u(new1, 0)},
+		},
+		{
+			name:    "bonded squatter, rotated validator not in set but joined this block",
+			updates: []abci.ValidatorUpdate{u(ph1, 0), u(new1, 9)},
+			applied: []appliedConsKeyRotation{squatted(false, true)},
+			powers:  map[string]int64{op1.String(): 9},
+			want:    []abci.ValidatorUpdate{u(new1, 9)},
+		},
+		{
+			name:    "bonded squatter, rotated validator in set but left this block",
+			updates: []abci.ValidatorUpdate{u(new1, 0), u(ph1, 0)},
+			applied: []appliedConsKeyRotation{squatted(true, true)},
+			want:    []abci.ValidatorUpdate{u(old1, 0), u(new1, 0)},
+		},
+		{
+			name:    "unbonded squatter, rotated validator in set",
+			applied: []appliedConsKeyRotation{squatted(true, false)},
+			powers:  map[string]int64{op1.String(): 10},
+			want:    []abci.ValidatorUpdate{u(old1, 0), u(new1, 10)},
+		},
+		{
+			name:    "unrelated validators' updates pass through untouched",
+			updates: []abci.ValidatorUpdate{u(other1, 5), u(new1, 12), u(other2, 0)},
+			applied: []appliedConsKeyRotation{rotated(true)},
+			powers:  map[string]int64{op1.String(): 12},
+			want:    []abci.ValidatorUpdate{u(other1, 5), u(other2, 0), u(old1, 0), u(new1, 12)},
+		},
+		{
+			name:    "no rotations",
+			updates: []abci.ValidatorUpdate{u(other1, 5), u(other2, 0)},
+			want:    []abci.ValidatorUpdate{u(other1, 5), u(other2, 0)},
+		},
+		{
+			name:    "several rotations in table order",
+			updates: []abci.ValidatorUpdate{u(ph1, 0), u(other1, 3), u(new2, 4)},
+			applied: []appliedConsKeyRotation{
+				{Operator: op2, OldPubKey: old2, NewPubKey: new2, WasInSet: true},
+				squatted(true, true),
+			},
+			powers: map[string]int64{op1.String(): 10, op2.String(): 4},
+			want:   []abci.ValidatorUpdate{u(other1, 3), u(old2, 0), u(new2, 4), u(old1, 0), u(new1, 10)},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			powerOf := func(op sdk.ValAddress) (int64, bool) {
+				p, ok := tc.powers[op.String()]
+				return p, ok
+			}
+			got, err := mergeConsKeyRotationUpdates(tc.updates, tc.applied, powerOf)
+			require.NoError(t, err, "mergeConsKeyRotationUpdates")
+			if len(tc.want) == 0 {
+				assert.Empty(t, got, "updates")
+			} else {
+				assert.Equal(t, tc.want, got, "updates")
+			}
+			assertNoDuplicatePubKeys(t, got)
+		})
+	}
+
+	t.Run("unconvertible pubkey", func(t *testing.T) {
+		bad := kmultisig.NewLegacyAminoPubKey(1, []cryptotypes.PubKey{newConsPubKey()})
+		applied := []appliedConsKeyRotation{{Operator: op1, OldPubKey: old1, NewPubKey: new1, WasInSet: true, SquatterPlaceholder: bad}}
+		_, err := mergeConsKeyRotationUpdates(nil, applied, func(sdk.ValAddress) (int64, bool) { return 10, true })
+		assert.Error(t, err, "mergeConsKeyRotationUpdates")
+	})
+}
+
+func (s *ConsKeyRotationTestSuite) TestEndBlocker_RotationUpdates() {
+	bonded, bondedPriv := s.createBondedValidator(10)
+	unbonding, unbondingPriv := s.createBondedValidator(10)
+	s.Require().NoError(s.app.StakingKeeper.Jail(s.ctx, consAddrOf(unbondingPriv.PubKey())), "Jail")
+	_, err := s.app.StakingKeeper.ApplyAndReturnValidatorSetUpdates(s.ctx)
+	s.Require().NoError(err, "ApplyAndReturnValidatorSetUpdates")
+	unbonding, err = s.app.StakingKeeper.GetValidator(s.ctx, s.GetOperator(unbonding))
+	s.Require().NoError(err, "GetValidator(unbonding)")
+	s.Require().Equal(stakingtypes.Unbonding, unbonding.Status, "unbonding validator status")
+	bondedNew, unbondingNew := newConsPubKey(), newConsPubKey()
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	s.rotate(map[string][]consKeyRotation{
+		consKeyRotationTestChainID: {
+			{Operator: bonded.OperatorAddress, OldPubKey: b64Key(bondedPriv.PubKey()), NewPubKey: b64Key(bondedNew)},
+			{Operator: unbonding.OperatorAddress, OldPubKey: b64Key(unbondingPriv.PubKey()), NewPubKey: b64Key(unbondingNew)},
+		},
+	})
+	s.Require().Len(s.app.consKeyRotationsApplied, 2, "consKeyRotationsApplied")
+
+	res, err := s.app.EndBlocker(s.ctx)
+	s.Require().NoError(err, "EndBlocker at the upgrade height")
+	t := s.T()
+	s.Assert().Equal([]abci.ValidatorUpdate{cmtUpdate(t, bondedPriv.PubKey(), 0), cmtUpdate(t, bondedNew, 10)},
+		res.ValidatorUpdates, "validator updates at the upgrade height")
+	assertNoDuplicatePubKeys(t, res.ValidatorUpdates)
+
+	s.ctx = s.ctx.WithBlockHeight(101)
+	res, err = s.app.EndBlocker(s.ctx)
+	s.Require().NoError(err, "EndBlocker at the next height")
+	s.Assert().Empty(res.ValidatorUpdates, "validator updates at the next height")
 }
