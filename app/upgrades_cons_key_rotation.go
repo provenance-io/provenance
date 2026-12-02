@@ -461,7 +461,7 @@ func applyConsKeyRotation(ctx sdk.Context, app *App, val stakingtypes.Validator,
 	case err != nil:
 		return fmt.Errorf("could not get old signing info: %w", err)
 	case oldInfo.Tombstoned:
-		// State cannot tell a leak-caused tombstone from any other; all are forgiven so the operator can MsgUnjail.
+		// State cannot tell why a mapped validator was tombstoned; all are forgiven so the operator can MsgUnjail.
 		jailedUntil = ctx.BlockTime()
 	}
 	if err = app.SlashingKeeper.DeleteMissedBlockBitmap(ctx, newAddr); err != nil {
