@@ -32,7 +32,31 @@ type consKeyRotation struct {
 }
 
 // consKeyRotations is keyed by chain id.
-var consKeyRotations = map[string][]consKeyRotation{}
+//
+// TODO: PLACEHOLDER entries. Every value below is a SHA-256 of a label, so no
+// validator matches and each entry is skipped at upgrade time. Replace them
+// with the real operators and keys before this is released.
+var consKeyRotations = map[string][]consKeyRotation{
+	"pio-mainnet-1": {
+		{
+			Operator:  "pbvaloper1sresxm7zvd73ml6j5pp2hal2dkltzt23zel65a",
+			OldPubKey: "lZ8OwQ/nAIFutkVpAEXqS7v0h5xXvKl4ToGCnLWaMEI=",
+			NewPubKey: "NuXtW79+GiEmsNoLgFBtHR2AhTsxrcLOOkJrTcfU/Tc=",
+		},
+		{
+			Operator:  "pbvaloper1ahqrd05lzv0l3mgmdh2etx6jravpcuqkfzup9v",
+			OldPubKey: "Mqvt/WzB1p0guWU7Gc5gV2VAU6q5aDjZVtO7FEfjiKQ=",
+			NewPubKey: "sZkYelsY2cFlsotoiKYyVyvqV5Cg414MeCShN/G19NE=",
+		},
+	},
+	"pio-testnet-1": {
+		{
+			Operator:  "tpvaloper1zx5esd3smmrwl9zzmuaauerf8maqw7sgf6wf5e",
+			OldPubKey: "KgkPlQohEYt4VyPlbX3SixwsTgE+uoOx9+1FDs9+nZ0=",
+			NewPubKey: "+4R1twzzXwjqG1jjBQFHSeL/XEw9+vWlCJzgv74+UOI=",
+		},
+	},
+}
 
 type parsedConsKeyRotation struct {
 	Operator             sdk.ValAddress
