@@ -28,6 +28,7 @@ import (
 
 	"github.com/provenance-io/provenance/internal"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
+	"github.com/provenance-io/provenance/x/exchange"
 	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
@@ -1045,6 +1046,7 @@ func (s *UpgradeTestSuite) TestHibiscusRC1() {
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
 		"INF Deleting sessions without a scope. module=baseapp",
+		"INF Creating exchange module account. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus-rc1", expInLog, nil)
 }
@@ -1058,6 +1060,7 @@ func (s *UpgradeTestSuite) TestHibiscus() {
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
 		"INF Deleting sessions without a scope. module=baseapp",
+		"INF Creating exchange module account. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus", expInLog, nil)
 }
@@ -1233,5 +1236,81 @@ func (s *UpgradeTestSuite) TestFixFeegrantRevokeList() {
 		if s.Assert().NoError(err, "[%d]: GetAllowance", i) {
 			s.Assert().Equal(g.allowance, actual, "[%d]: GetAllowance", i)
 		}
+	}
+}
+
+func (s *UpgradeTestSuite) TestCreateExchangeModuleAccount() {
+	addr := authtypes.NewModuleAddress(exchange.ModuleName)
+	balance := sdk.NewCoins(sdk.NewInt64Coin("banana", 99))
+
+	tests := []struct {
+		name   string
+		setup  func(ctx sdk.Context) sdk.AccountI
+		expLog string
+		expSeq uint64
+	}{
+		{
+			name:   "no account",
+			setup:  func(_ sdk.Context) sdk.AccountI { return nil },
+			expLog: "INF Exchange module account created. module=baseapp",
+		},
+		{
+			name: "already a module account",
+			setup: func(ctx sdk.Context) sdk.AccountI {
+				return s.app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName)
+			},
+			expLog: "INF Exchange module account already exists. module=baseapp",
+		},
+		{
+			name: "base account with funds",
+			setup: func(ctx sdk.Context) sdk.AccountI {
+				acct := s.app.AccountKeeper.NewAccountWithAddress(ctx, addr)
+				s.Require().NoError(acct.SetSequence(3), "SetSequence")
+				s.app.AccountKeeper.SetAccount(ctx, acct)
+				// The address is now blocked, so fund another account and send directly (as could have happened pre-upgrade).
+				funder := sdk.AccAddress("funder______________")
+				s.Require().NoError(testutil.FundAccount(ctx, s.app.BankKeeper, funder, balance), "FundAccount")
+				s.Require().NoError(s.app.BankKeeper.SendCoins(ctx, funder, addr, balance), "SendCoins")
+				return acct
+			},
+			expLog: fmt.Sprintf("INF Converting existing *types.BaseAccount at %s into the exchange module account. module=baseapp", addr),
+			expSeq: 3,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx, _ := s.ctx.CacheContext()
+			if existing := s.app.AccountKeeper.GetAccount(ctx, addr); existing != nil {
+				s.app.AccountKeeper.RemoveAccount(ctx, existing)
+			}
+			orig := tc.setup(ctx)
+			origBal := s.app.BankKeeper.GetAllBalances(ctx, addr)
+
+			expInLog := []string{
+				"INF Creating exchange module account. module=baseapp",
+				tc.expLog,
+				"INF Done creating exchange module account. module=baseapp",
+			}
+			s.ExecuteAndAssertLogs(func() { createExchangeModuleAccount(ctx, s.app) }, expInLog, nil, true, "createExchangeModuleAccount")
+
+			acct := s.app.AccountKeeper.GetAccount(ctx, addr)
+			s.Require().NotNil(acct, "account after")
+			macc, ok := acct.(sdk.ModuleAccountI)
+			s.Require().True(ok, "account type %T is a ModuleAccountI", acct)
+			s.Assert().Equal(exchange.ModuleName, macc.GetName(), "module account name")
+			s.Assert().Empty(macc.GetPermissions(), "module account permissions")
+			s.Assert().Nil(macc.GetPubKey(), "module account pubkey")
+			if orig != nil {
+				s.Assert().Equal(orig.GetAccountNumber(), macc.GetAccountNumber(), "account number")
+			}
+			s.Assert().Equal(tc.expSeq, macc.GetSequence(), "sequence")
+			s.Assert().Equal(origBal.String(), s.app.BankKeeper.GetAllBalances(ctx, addr).String(), "balance")
+
+			// The bank keeper must now be able to send to it without panicking.
+			s.Assert().NotPanics(func() {
+				s.app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName)
+			}, "GetModuleAccount after")
+		})
 	}
 }

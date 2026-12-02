@@ -341,15 +341,15 @@ func TestMsgService(tt *testing.T) {
 		assertEventsContains(t, blockRes.TxResults[0].Events, expEvents)
 	})
 
-	tt.Run("800hotdog fee associated with msg type", func(t *testing.T) {
-		// Sending 50hotdog with fees of 800hotdog.
-		// account 1 will lose 850hotdog.
+	tt.Run("800stake fee associated with msg type", func(t *testing.T) {
+		// Sending 50hotdog with fees of 800stake.
+		// account 1 will lose 50hotdog,800stake.
 		// account 2 will gain 50hotdog.
 		msg := banktypes.NewMsgSend(addr1, addr2, sdk.NewCoins(sdk.NewInt64Coin("hotdog", 50)))
-		msgbasedFee := flatfeestypes.NewMsgFee(sdk.MsgTypeURL(msg), sdk.NewInt64Coin("hotdog", 800))
-		require.NoError(t, app.FlatFeesKeeper.SetMsgFee(ctx, *msgbasedFee), "setting fee 800hotdog")
+		msgbasedFee := flatfeestypes.NewMsgFee(sdk.MsgTypeURL(msg), sdk.NewInt64Coin(sdk.DefaultBondDenom, 800))
+		require.NoError(t, app.FlatFeesKeeper.SetMsgFee(ctx, *msgbasedFee), "setting fee 800stake")
 		acct1 = app.AccountKeeper.GetAccount(ctx, acct1.GetAddress()).(*authtypes.BaseAccount)
-		fees := sdk.NewCoins(sdk.NewInt64Coin("hotdog", 800))
+		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 800))
 		txBytes, err := SignTxAndGetBytes(ctx, TestGasLimit, fees, encCfg, priv.PubKey(), priv, *acct1, ctx.ChainID(), msg)
 		require.NoError(t, err, "SignTxAndGetBytes")
 		blockRes, err := app.FinalizeBlock(
@@ -364,7 +364,7 @@ func TestMsgService(tt *testing.T) {
 
 		addr1AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr1).String()
 		addr2AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr2).String()
-		assert.Equal(t, "50hotdog,450500stake", addr1AfterBalance, "addr1AfterBalance")
+		assert.Equal(t, "850hotdog,449700stake", addr1AfterBalance, "addr1AfterBalance")
 		assert.Equal(t, "150hotdog", addr2AfterBalance, "addr2AfterBalance")
 
 		eb := testutil.NewEventsBuilder(t).AddEvent(
@@ -372,65 +372,16 @@ func TestMsgService(tt *testing.T) {
 				sdk.NewAttribute(sdk.AttributeKeyFee, fees.String()),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, ""),
+				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, fees.String()),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String()),
-				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, ""),
-				sdk.NewAttribute(antewrapper.AttributeKeyAdditionalFee, "800hotdog")),
+				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, fees.String()),
+				sdk.NewAttribute(antewrapper.AttributeKeyFeeTotal, fees.String())),
 		)
 		// No send coins from the antehandler because the default fee denom is different from the msg fee denom.
 		// Fee charged for msg based fee (from post handler).
-		eb.AddSendCoinsStrs(addr1.String(), feeCollectorAddr, "800hotdog")
-
-		assertEventsContains(t, blockRes.TxResults[0].Events, eb.BuildABCI())
-	})
-
-	tt.Run("10stake,5hotdog fee associated with msg type", func(t *testing.T) {
-		// Sending 12hotdog with fees of 11stake,5hotdog (1stake over what's needed).
-		// account 1 will lose 11stake,17hotdog.
-		// account 2 will gain 12hotdog.
-		msg := banktypes.NewMsgSend(addr1, addr2, sdk.NewCoins(sdk.NewInt64Coin("hotdog", 12)))
-		msgbasedFee := flatfeestypes.NewMsgFee(sdk.MsgTypeURL(msg), sdk.NewInt64Coin(sdk.DefaultBondDenom, 10), sdk.NewInt64Coin("hotdog", 5))
-		require.NoError(t, app.FlatFeesKeeper.SetMsgFee(ctx, *msgbasedFee), "setting fee 10stake")
-
-		acct1 = app.AccountKeeper.GetAccount(ctx, acct1.GetAddress()).(*authtypes.BaseAccount)
-		fees := msgbasedFee.Cost.Add(sdk.NewInt64Coin(sdk.DefaultBondDenom, 1))
-		txBytes, err := SignTxAndGetBytes(ctx, TestGasLimit, fees, encCfg, priv.PubKey(), priv, *acct1, ctx.ChainID(), msg)
-		require.NoError(t, err, "SignTxAndGetBytes")
-		blockRes, err := app.FinalizeBlock(
-			&abci.RequestFinalizeBlock{
-				Height: ctx.BlockHeight() + 1,
-				Txs:    [][]byte{txBytes},
-				Time:   time.Now().UTC(),
-			},
-		)
-		t.Logf("Events:\n%s\n", eventsString(blockRes.TxResults[0].Events, true))
-		assert.NoError(t, err, "FinalizeBlock() error")
-
-		addr1AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr1).String()
-		addr2AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr2).String()
-
-		assert.Equal(t, "33hotdog,450489stake", addr1AfterBalance, "addr1AfterBalance")
-		assert.Equal(t, "162hotdog", addr2AfterBalance, "addr2AfterBalance")
-
-		eb := testutil.NewEventsBuilder(t).AddEvent(
-			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(sdk.AttributeKeyFee, fees.String()),
-				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String())),
-			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, "10stake"),
-				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String())),
-			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr1.String()),
-				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, "10stake"),
-				sdk.NewAttribute(antewrapper.AttributeKeyAdditionalFee, "5hotdog"),
-				sdk.NewAttribute(antewrapper.AttributeKeyFeeOverage, "1stake")),
-		)
-		// Up-front fee charged.
-		eb.AddSendCoinsStrs(addr1.String(), feeCollectorAddr, "10stake")
-		// On success fee charged.
-		eb.AddSendCoinsStrs(addr1.String(), feeCollectorAddr, "5hotdog,1stake")
+		eb.AddSendCoinsStrs(addr1.String(), feeCollectorAddr, "800stake")
 
 		assertEventsContains(t, blockRes.TxResults[0].Events, eb.BuildABCI())
 	})
@@ -470,9 +421,9 @@ func TestMsgServiceAuthz(tt *testing.T) {
 	exp1Hour := now.Add(time.Hour)
 	sendAuth := banktypes.NewSendAuthorization(sdk.NewCoins(sdk.NewInt64Coin("hotdog", 500)), nil)
 	require.NoError(tt, app.AuthzKeeper.SaveGrant(ctx, addr2, addr1, sendAuth, &exp1Hour), "Save Grant addr2 addr1 500hotdog")
-	// Set a MsgSend msg-based fee of 800hotdog.
-	msgbasedFee := flatfeestypes.NewMsgFee(sdk.MsgTypeURL(&banktypes.MsgSend{}), sdk.NewInt64Coin("hotdog", 800))
-	require.NoError(tt, app.FlatFeesKeeper.SetMsgFee(ctx, *msgbasedFee), "setting fee 800hotdog")
+	// Set a MsgSend msg-based fee of 800stake.
+	msgbasedFee := flatfeestypes.NewMsgFee(sdk.MsgTypeURL(&banktypes.MsgSend{}), sdk.NewInt64Coin(sdk.DefaultBondDenom, 800))
+	require.NoError(tt, app.FlatFeesKeeper.SetMsgFee(ctx, *msgbasedFee), "setting fee 800stake")
 
 	// Check all account balances before we start.
 	addr1beforeBalance := app.BankKeeper.GetAllBalances(ctx, addr1).String()
@@ -490,7 +441,7 @@ func TestMsgServiceAuthz(tt *testing.T) {
 
 		msg := banktypes.NewMsgSend(addr1, addr3, sdk.NewCoins(sdk.NewInt64Coin("hotdog", 100)))
 		msgExec := authztypes.NewMsgExec(addr2, []sdk.Msg{msg})
-		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, int64(gasAmt)), sdk.NewInt64Coin("hotdog", 800))
+		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, int64(gasAmt)))
 		txBytes, err := SignTxAndGetBytes(ctx, gasAmt, fees, encCfg, priv2.PubKey(), priv2, *acct2, ctx.ChainID(), &msgExec)
 		require.NoError(t, err, "SignTxAndGetBytes")
 		blockRes, err := app.FinalizeBlock(
@@ -507,7 +458,7 @@ func TestMsgServiceAuthz(tt *testing.T) {
 		addr2AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr2).String()
 		addr3AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr3).String()
 		assert.Equal(t, "9900hotdog,721000stake", addr1AfterBalance, "addr1AfterBalance")
-		assert.Equal(t, "9200hotdog,551000stake", addr2AfterBalance, "addr2AfterBalance")
+		assert.Equal(t, "10000hotdog,551000stake", addr2AfterBalance, "addr2AfterBalance")
 		assert.Equal(t, "100hotdog", addr3AfterBalance, "addr3AfterBalance")
 
 		eb := testutil.NewEventsBuilder(t).AddEvent(
@@ -515,19 +466,19 @@ func TestMsgServiceAuthz(tt *testing.T) {
 				sdk.NewAttribute(sdk.AttributeKeyFee, fees.String()),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, "150000stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, "150800stake"),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String()),
-				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, "150000stake"),
-				sdk.NewAttribute(antewrapper.AttributeKeyAdditionalFee, "800hotdog"),
-				sdk.NewAttribute(antewrapper.AttributeKeyFeeOverage, "20000stake")),
+				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, "150800stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyFeeOverage, "19200stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyFeeTotal, "170000stake")),
 		)
 
 		// Up-front fee charged.
-		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "150000stake")
+		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "150800stake")
 		// On success fee charged.
-		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "800hotdog,20000stake")
+		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "19200stake")
 		assertEventsContains(t, blockRes.TxResults[0].Events, eb.BuildABCI())
 	})
 
@@ -536,8 +487,8 @@ func TestMsgServiceAuthz(tt *testing.T) {
 		acct2 = app.AccountKeeper.GetAccount(ctx, acct2.GetAddress()).(*authtypes.BaseAccount)
 		msg := banktypes.NewMsgSend(addr1, addr3, sdk.NewCoins(sdk.NewInt64Coin("hotdog", 80)))
 		msgExec := authztypes.NewMsgExec(addr2, []sdk.Msg{msg, msg})
-		// 150000stake for the MsgExec, and 800hotdog * 2 (for the two MsgSend).
-		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 150000), sdk.NewInt64Coin("hotdog", 1600))
+		// 150000stake for the MsgExec, and 800stake * 2 (for the two MsgSend).
+		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 166000))
 		txBytes, err := SignTxAndGetBytes(ctx, TestGasLimit*2, fees, encCfg, priv2.PubKey(), priv2, *acct2, ctx.ChainID(), &msgExec)
 		require.NoError(t, err, "SignTxAndGetBytes")
 		blockRes, err := app.FinalizeBlock(
@@ -554,7 +505,7 @@ func TestMsgServiceAuthz(tt *testing.T) {
 		addr2AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr2).String()
 		addr3AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr3).String()
 		assert.Equal(t, "9740hotdog,721000stake", addr1AfterBalance, "addr1AfterBalance")
-		assert.Equal(t, "7600hotdog,401000stake", addr2AfterBalance, "addr2AfterBalance")
+		assert.Equal(t, "10000hotdog,385000stake", addr2AfterBalance, "addr2AfterBalance")
 		assert.Equal(t, "260hotdog", addr3AfterBalance, "addr3AfterBalance")
 
 		eb := testutil.NewEventsBuilder(t).AddEvent(
@@ -562,17 +513,18 @@ func TestMsgServiceAuthz(tt *testing.T) {
 				sdk.NewAttribute(sdk.AttributeKeyFee, fees.String()),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
-				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, "150000stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyMinFeeCharged, "151600stake"),
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String())),
 			sdk.NewEvent(sdk.EventTypeTx,
 				sdk.NewAttribute(sdk.AttributeKeyFeePayer, addr2.String()),
-				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, "150000stake"),
-				sdk.NewAttribute(antewrapper.AttributeKeyAdditionalFee, "1600hotdog")),
+				sdk.NewAttribute(antewrapper.AttributeKeyBaseFee, "151600stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyFeeOverage, "14400stake"),
+				sdk.NewAttribute(antewrapper.AttributeKeyFeeTotal, "166000stake")),
 		)
 		// Up-front fee charged.
-		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "150000stake")
+		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "151600stake")
 		// On success fee charged.
-		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "1600hotdog")
+		eb.AddSendCoinsStrs(addr2.String(), feeCollectorAddr, "14400stake")
 
 		assertEventsContains(t, blockRes.TxResults[0].Events, eb.BuildABCI())
 	})
@@ -581,7 +533,7 @@ func TestMsgServiceAuthz(tt *testing.T) {
 		acct2 = app.AccountKeeper.GetAccount(ctx, acct2.GetAddress()).(*authtypes.BaseAccount)
 		msg := banktypes.NewMsgSend(addr1, addr3, sdk.NewCoins(sdk.NewInt64Coin("hotdog", 100)))
 		msgExec := authztypes.NewMsgExec(addr2, []sdk.Msg{msg})
-		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 100000), sdk.NewInt64Coin("hotdog", 799))
+		fees := sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 100000))
 		txBytes, err := SignTxAndGetBytes(ctx, TestGasLimit, fees, encCfg, priv2.PubKey(), priv2, *acct2, ctx.ChainID(), &msgExec)
 		require.NoError(t, err, "SignTxAndGetBytes")
 		blockRes, err := app.FinalizeBlock(
@@ -599,7 +551,7 @@ func TestMsgServiceAuthz(tt *testing.T) {
 		addr2AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr2).String()
 		addr3AfterBalance := app.BankKeeper.GetAllBalances(ctx, addr3).String()
 		assert.Equal(t, "9740hotdog,721000stake", addr1AfterBalance, "addr1AfterBalance")
-		assert.Equal(t, "7600hotdog,401000stake", addr2AfterBalance, "addr2AfterBalance")
+		assert.Equal(t, "10000hotdog,385000stake", addr2AfterBalance, "addr2AfterBalance")
 		assert.Equal(t, "260hotdog", addr3AfterBalance, "addr3AfterBalance")
 	})
 }

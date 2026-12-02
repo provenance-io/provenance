@@ -712,7 +712,7 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr3, amt: s.coins("12fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -747,7 +747,7 @@ func (s *TestSuite) TestKeeper_CreateAskOrder() {
 					{fromAddr: s.addr2, toAddr: s.marketAddr3, amt: s.coins("20fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("10fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("10fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -1202,7 +1202,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr3, amt: s.coins("12fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -1237,7 +1237,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr2, toAddr: s.marketAddr3, amt: s.coins("20fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("10fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("10fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{
@@ -1285,7 +1285,7 @@ func (s *TestSuite) TestKeeper_CreateBidOrder() {
 					{fromAddr: s.addr3, toAddr: s.marketAddr1, amt: s.coins("5fig")},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("1fig")},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("1fig")},
 				},
 			},
 			expHoldCalls: HoldCalls{AddHold: []*AddHoldArgs{{addr: s.addr3, funds: s.coins("100peach"), reason: reason(123)}}},

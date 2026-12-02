@@ -335,13 +335,12 @@ func (s *CmdTestSuite) SetupSuite() {
 		// this is what's spendable to each at the start of the unit tests.
 		balance := sdk.NewCoins(
 			s.bondCoin(1_000_000_000),
-			s.feeCoin(1_000_000_000_000),
 			sdk.NewInt64Coin("acorn", 1_000_000_000),
 			sdk.NewInt64Coin("apple", 1_000_000_000),
 			sdk.NewInt64Coin("peach", 1_000_000_000),
 			sdk.NewInt64Coin("strawberry", 1_000_000_000),
 			sdk.NewInt64Coin("tangerine", 1_000_000_000),
-		)
+		).Add(s.feeCoin(1_000_000_000_000))
 		for _, addr := range s.accountAddrs {
 			bal := balance.Add(toHold[addr.String()]...)
 			bankGen.Balances = append(bankGen.Balances, banktypes.Balance{Address: addr.String(), Coins: bal})

@@ -23,7 +23,6 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 
-	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/testutil"
 	mdcli "github.com/provenance-io/provenance/x/metadata/client/cli"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
@@ -69,7 +68,6 @@ func TestIntegrationCLIPageTestSuite(t *testing.T) {
 func (s *IntegrationCLIPageTestSuite) SetupSuite() {
 	s.T().Log("setting up integration test suite")
 	var err error
-	pioconfig.SetProvConfig("atom")
 	s.cfg = testutil.DefaultTestNetworkConfig()
 	s.cfg.NumValidators = 1
 
