@@ -354,8 +354,7 @@ func freeSquatterPlaceholder(ctx sdk.Context, app *App, operator sdk.ValAddress)
 	}
 }
 
-// evictConsKeySquatter moves squatter off newPk. Returns the placeholder it now uses and whether it was in the validator set.
-// The squatter is jailed and moved to a free placeholder key with tombstoned signing info, so it can
+// evictConsKeySquatter moves squatter off newPk. The squatter is jailed and moved to a free placeholder key with tombstoned signing info, so it can
 // never unjail. Its state at newPk's address is left for the rotation to overwrite.
 func evictConsKeySquatter(ctx sdk.Context, app *App, squatter stakingtypes.Validator, newPk cryptotypes.PubKey) (placeholder cryptotypes.PubKey, wasInSet bool, err error) {
 	op, err := sdk.ValAddressFromBech32(squatter.OperatorAddress)
