@@ -1273,8 +1273,10 @@ func driveRotationUpgrade(t *testing.T,
 
 	c := newRotationChain(t, pks)
 	rotatedOld := map[string]bool{consAddrOf(vals[0].oldPk).String(): true, consAddrOf(vals[1].oldPk).String(): true}
+	// h is the block carrying the last commit, so these are the votes for H and H+1, which the rotated
+	// validators miss while restarting on their new keys.
 	c.absent = func(h int64, addr sdk.ConsAddress) bool {
-		return (h == H || h == H+1) && rotatedOld[addr.String()]
+		return (h == H+1 || h == H+2) && rotatedOld[addr.String()]
 	}
 	if beforeUpgrade != nil {
 		beforeUpgrade(c, vals)
@@ -1363,10 +1365,7 @@ func TestRotation_BlocksAroundUpgrade(t *testing.T) {
 	t.Run("new key DUPLICATE_VOTE", func(t *testing.T) {
 		oldEv := oldKeyEvidence(abci.MisbehaviorType_DUPLICATE_VOTE)
 		r := driveRotationUpgrade(t, nil, func(c *rotationChain, h int64, vals []rotationTestVal) []abci.Misbehavior {
-			var ev []abci.Misbehavior
-			if old := oldEv(c, h, vals); len(old) > 0 {
-				ev = append(ev, old[1])
-			}
+			ev := oldEv(c, h, vals)
 			if h == H+3 {
 				// The new keys took effect at H+2.
 				ev = append(ev, c.misbehavior(abci.MisbehaviorType_DUPLICATE_VOTE, vals[0].newPk, H+2))
@@ -1381,7 +1380,12 @@ func TestRotation_BlocksAroundUpgrade(t *testing.T) {
 		val, err := r.chain.app.StakingKeeper.GetValidator(ctx, v0.op)
 		require.NoError(t, err, "GetValidator(%s)", v0.op)
 		before := r.before[v0.op.String()].Tokens
-		assert.True(t, val.Tokens.LT(before), "validator slashed: tokens %s, before %s", val.Tokens, before)
+		fraction, err := r.chain.app.SlashingKeeper.SlashFractionDoubleSign(ctx)
+		require.NoError(t, err, "SlashFractionDoubleSign")
+		// One slash for the new-key infraction at power 1; the old-key evidence adds nothing.
+		slashed := math.LegacyNewDecFromInt(r.chain.app.StakingKeeper.TokensFromConsensusPower(ctx, 1)).Mul(fraction).TruncateInt()
+		require.True(t, slashed.IsPositive(), "expected slash amount %s", slashed)
+		assert.Equal(t, before.Sub(slashed), val.Tokens, "validator tokens after one double-sign slash (before %s)", before)
 		assert.True(t, val.Jailed, "validator jailed")
 		info, err := r.chain.app.SlashingKeeper.GetValidatorSigningInfo(ctx, consAddrOf(v0.newPk))
 		if assert.NoError(t, err, "new signing info") {
@@ -1435,7 +1439,13 @@ func TestRotation_BlocksAroundUpgrade_BondedSquatter(t *testing.T) {
 	}
 
 	r.assertCommon(t)
-	placeholder := cmtUpdate(t, squatterPlaceholderPubKey(squatterOp, 0), 0).PubKey
+	ctx := c.ctx()
+	squatter, err := c.app.StakingKeeper.GetValidator(ctx, squatterOp)
+	require.NoError(t, err, "GetValidator(squatter)")
+	squatterPk, err := squatter.ConsPubKey()
+	require.NoError(t, err, "squatter ConsPubKey")
+	require.False(t, squatterPk.Equals(v0.newPk), "squatter still uses the rotated validator's new pubkey")
+	placeholder := cmtUpdate(t, squatterPk, 0).PubKey
 	newPk := cmtUpdate(t, v0.newPk, 0).PubKey
 	var newKeyUpdates []abci.ValidatorUpdate
 	for _, u := range r.updatesAtH {
@@ -1449,12 +1459,14 @@ func TestRotation_BlocksAroundUpgrade_BondedSquatter(t *testing.T) {
 	}
 	assert.Contains(t, r.updatesAtH, cmtUpdate(t, v0.oldPk, 0), "block H zeroes the old key")
 
-	ctx := c.ctx()
-	squatter, err := c.app.StakingKeeper.GetValidator(ctx, squatterOp)
-	require.NoError(t, err, "GetValidator(squatter)")
 	assert.True(t, squatter.Jailed, "squatter jailed")
 	cacheCtx, _ := ctx.CacheContext()
 	assert.ErrorIs(t, c.app.SlashingKeeper.Unjail(cacheCtx, squatterOp), slashingtypes.ErrValidatorJailed, "Unjail(squatter)")
+	// Unjail returns the same error for an unexpired jail; only a tombstone makes it permanent.
+	info, err := c.app.SlashingKeeper.GetValidatorSigningInfo(ctx, consAddrOf(squatterPk))
+	if assert.NoError(t, err, "squatter signing info at its current consensus address") {
+		assert.True(t, info.Tombstoned, "squatter signing info tombstoned")
+	}
 
 	val, err := c.app.StakingKeeper.GetValidator(ctx, v0.op)
 	require.NoError(t, err, "GetValidator(rotated)")
