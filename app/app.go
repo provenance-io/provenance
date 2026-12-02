@@ -300,6 +300,10 @@ type App struct {
 
 	// module configurator
 	configurator module.Configurator
+
+	// consKeyRotationsApplied is set by the upgrade handler for EndBlocker of the same block (consKeyRotationsHeight).
+	consKeyRotationsApplied []appliedConsKeyRotation
+	consKeyRotationsHeight  int64
 }
 
 func init() {
