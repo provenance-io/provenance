@@ -249,6 +249,9 @@ func applyConsKeyRotation(ctx sdk.Context, app *App, val stakingtypes.Validator,
 		// State cannot tell a leak-caused tombstone from any other; all are forgiven so the operator can MsgUnjail.
 		jailedUntil = ctx.BlockTime()
 	}
+	if err = app.SlashingKeeper.DeleteMissedBlockBitmap(ctx, newAddr); err != nil {
+		return fmt.Errorf("could not delete new missed block bitmap: %w", err)
+	}
 	newInfo := slashingtypes.NewValidatorSigningInfo(newAddr, ctx.BlockHeight(), 0, jailedUntil, false, 0)
 	if err = app.SlashingKeeper.SetValidatorSigningInfo(ctx, newAddr, newInfo); err != nil {
 		return fmt.Errorf("could not set new signing info: %w", err)
