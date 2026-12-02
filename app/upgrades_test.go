@@ -1037,7 +1037,6 @@ var (
 	LogMsgPruneIBCExpiredConsensusStates       = "INF Pruning expired consensus states for IBC. module=baseapp"
 	LogMsgRemoveInactiveValidatorDelegations   = "INF Removing inactive validator delegations. module=baseapp"
 	LogMsgConvertFinishedVestingAccountsToBase = "INF Converting completed vesting accounts into base accounts. module=baseapp"
-	LogMsgPrepareAffectedAccountsForRecovery   = "INF Preparing affected accounts for recovery. module=baseapp"
 )
 
 func (s *UpgradeTestSuite) TestHibiscusRC1() {
@@ -1064,6 +1063,7 @@ func (s *UpgradeTestSuite) TestHibiscus() {
 		"INF Fixing feegrant expiration queue. module=baseapp",
 		"INF Deleting sessions without a scope. module=baseapp",
 		"INF Creating exchange module account. module=baseapp",
+		"INF Preparing affected accounts for recovery. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus", expInLog, nil)
 }
