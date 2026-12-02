@@ -195,7 +195,7 @@ type MarkerAccount struct {
 	// Whether an admin can transfer restricted coins from a 3rd-party account without their signature.
 	AllowForcedTransfer bool `protobuf:"varint,10,opt,name=allow_forced_transfer,json=allowForcedTransfer,proto3" json:"allow_forced_transfer,omitempty"`
 	// list of required attributes on restricted marker in order to send and receive transfers if sender does not have
-	// transfer authority
+	// transfer authority. Limited to 25 entries.
 	RequiredAttributes []string `protobuf:"bytes,11,rep,name=required_attributes,json=requiredAttributes,proto3" json:"required_attributes,omitempty"`
 	// requires that an address have deposit access in order to send coins into this marker account, regardless of marker
 	// type. When false (default), only restricted markers enforce deposit access.

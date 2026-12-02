@@ -94,117 +94,135 @@ func TestNewMarkerValidate(t *testing.T) {
 	fmt.Printf("Marker address: %s", mAddr)
 	baseAcc := authtypes.NewBaseAccount(mAddr, nil, 0, 0)
 	tests := []struct {
-		name   string
-		acc    authtypes.GenesisAccount
-		expErr error
+		name                  string
+		acc                   authtypes.GenesisAccount
+		expErr                error
+		useAccessControlCheck bool
 	}{
 		{
 			"empty marker is invalid",
 			NewEmptyMarkerAccount("test", "", nil),
 			fmt.Errorf("a manager is required if there are no accounts with ACCESS_ADMIN and marker is not ACTIVE"),
+			true,
 		},
 		{
 			"insufficient supply",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 0), manager, nil, StatusFinalized, MarkerType_Coin, true, true, false, []string{}),
-			fmt.Errorf("cannot create a marker with zero total supply and no authorization for minting more"),
+			fmt.Errorf("cannot create a marker with zero total supply and no authorization for minting more"), true,
 		},
 		{
 			"invalid status",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 0), manager, nil, StatusUndefined, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("invalid marker status"),
+			fmt.Errorf("invalid marker status"), false,
 		},
 		{
 			"invalid name and address pair",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("nottest", 1), manager, nil, StatusProposed, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("address %s cannot be derived from the marker denom 'nottest'", baseAcc.GetAddress()),
+			fmt.Errorf("address %s cannot be derived from the marker denom 'nottest'", baseAcc.GetAddress()), false,
 		},
 		{
 			"invalid marker account permissions",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Unknown}}}, StatusProposed, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("invalid access privileges granted: ACCESS_UNSPECIFIED is not supported for marker type MARKER_TYPE_COIN"),
+			fmt.Errorf("invalid access privileges granted: ACCESS_UNSPECIFIED is not supported for marker type MARKER_TYPE_COIN"), false,
 		},
 		{
 			"invalid restricted marker account permissions",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Unknown}}}, StatusProposed, MarkerType_RestrictedCoin, true, false, false, []string{}),
-			fmt.Errorf("invalid access privileges granted: ACCESS_UNSPECIFIED is not supported for marker type MARKER_TYPE_RESTRICTED"),
+			fmt.Errorf("invalid access privileges granted: ACCESS_UNSPECIFIED is not supported for marker type MARKER_TYPE_RESTRICTED"), false,
 		},
 		{
 			"marker account permissions assigned to self",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, []AccessGrant{{Address: baseAcc.Address,
 				Permissions: []Access{Access_Mint, Access_Admin}}}, StatusProposed, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("permissions cannot be granted to 'test' marker account: [ACCESS_MINT ACCESS_ADMIN]"),
+			fmt.Errorf("permissions cannot be granted to 'test' marker account: [ACCESS_MINT ACCESS_ADMIN]"), false,
 		},
 		{
 			"invalid marker account permissions for type",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Mint, Access_Admin, Access_Transfer}}}, StatusActive, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("invalid access privileges granted: ACCESS_TRANSFER is not supported for marker type MARKER_TYPE_COIN"),
+			fmt.Errorf("invalid access privileges granted: ACCESS_TRANSFER is not supported for marker type MARKER_TYPE_COIN"), false,
 		},
 		{
 			"invalid marker ibc type fixed supply",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("ibc/test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Admin, Access_Withdraw}}}, StatusActive, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("invalid ibc denom configuration: fixed supply is not supported for ibc marker"),
+			fmt.Errorf("invalid ibc denom configuration: fixed supply is not supported for ibc marker"), false,
 		},
 		{
 			"invalid marker ibc type has mint",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("ibc/test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Mint, Access_Admin, Access_Withdraw}}}, StatusActive, MarkerType_Coin, false, false, false, []string{}),
-			fmt.Errorf("invalid ibc denom configuration: ACCESS_MINT is not supported for ibc marker"),
+			fmt.Errorf("invalid ibc denom configuration: ACCESS_MINT is not supported for ibc marker"), false,
 		},
 		{
 			"invalid marker ibc type has burn",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("ibc/test", 1), manager,
 				[]AccessGrant{{Address: MustGetMarkerAddress("foo").String(),
 					Permissions: []Access{Access_Burn, Access_Admin, Access_Withdraw}}}, StatusActive, MarkerType_Coin, false, false, false, []string{}),
-			fmt.Errorf("invalid ibc denom configuration: ACCESS_BURN is not supported for ibc marker"),
+			fmt.Errorf("invalid ibc denom configuration: ACCESS_BURN is not supported for ibc marker"), false,
 		},
 		{
 			"reserved metadata namespace denom is invalid",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("nft/test", 1), manager, nil, StatusProposed, MarkerType_Coin, true, false, false, []string{}),
-			fmt.Errorf("denom \"nft/test\" uses the reserved \"nft/\" namespace and cannot be a marker"),
+			fmt.Errorf("denom \"nft/test\" uses the reserved \"nft/\" namespace and cannot be a marker"), false,
 		},
 		{
 			"valid marker account",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusProposed, MarkerType_Coin, true, false, false, []string{}),
-			nil,
+			nil, false,
 		},
 		{
 			"valid marker account",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_Coin, true, false, false, []string{}),
-			nil,
+			nil, false,
 		},
 		{
 			"coin type with forced transfer is invalid",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_Coin, true, true, true, []string{}),
-			fmt.Errorf("forced transfers can only be allowed on restricted markers"),
+			fmt.Errorf("forced transfers can only be allowed on restricted markers"), false,
 		},
 		{
 			"coin type without forced transfer is ok",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_Coin, true, true, false, []string{}),
-			nil,
+			nil, false,
 		},
 		{
 			"restricted type with froced transfer is ok",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, true, []string{}),
-			nil,
+			nil, false,
 		},
 		{
 			"restricted type without forced transfer is ok",
 			NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, []string{}),
-			nil,
+			nil, false,
+		},
+		{
+			name:   "max required attributes",
+			acc:    NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, numberedReqAttrs(MaxRequiredAttributes)),
+			expErr: nil,
+		},
+		{
+			name:   "too many required attributes",
+			acc:    NewMarkerAccount(baseAcc, sdk.NewInt64Coin("test", 1), manager, nil, StatusActive, MarkerType_RestrictedCoin, true, true, false, numberedReqAttrs(MaxRequiredAttributes+1)),
+			expErr: fmt.Errorf("too many required attributes (max 25, but found 26)"),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.acc.Validate()
+			macc := tt.acc.(MarkerAccountI)
+			var err error
+			if tt.useAccessControlCheck {
+				err = macc.ValidateWithAccessControl()
+			} else {
+				err = macc.Validate()
+			}
 			if err == nil {
 				require.Equal(t, tt.expErr, err)
 			} else {
@@ -738,6 +756,58 @@ func TestMarkerAccountRequireDepositAccess(t *testing.T) {
 
 			ma.SetRequireDepositAccess(tc.set)
 			assert.Equal(t, tc.exp, ma.RequiresDepositAccess(), "RequiresDepositAccess after SetRequireDepositAccess(%t)", tc.set)
+		})
+	}
+}
+
+// numberedReqAttrs returns count distinct required attribute names.
+func numberedReqAttrs(count int) []string {
+	return NumberedReqAttrs("attr", count)
+}
+
+// NumberedReqAttrs returns count distinct required attribute names that start with the given prefix.
+// It's exported (in a test file) so that it's available to the types_test package too.
+func NumberedReqAttrs(prefix string, count int) []string {
+	rv := make([]string, count)
+	for i := range rv {
+		rv[i] = fmt.Sprintf("%s%d.provenance.io", prefix, i)
+	}
+	return rv
+}
+
+func TestValidateRequiredAttributesCount(t *testing.T) {
+	tests := []struct {
+		name  string
+		field string
+		attrs []string
+		exp   string
+	}{
+		{name: "nil", field: "required attributes", attrs: nil, exp: ""},
+		{name: "empty", field: "required attributes", attrs: []string{}, exp: ""},
+		{name: "one", field: "required attributes", attrs: numberedReqAttrs(1), exp: ""},
+		{name: "max", field: "required attributes", attrs: numberedReqAttrs(MaxRequiredAttributes), exp: ""},
+		{
+			name:  "one too many",
+			field: "required attributes",
+			attrs: numberedReqAttrs(MaxRequiredAttributes + 1),
+			exp:   "too many required attributes (max 25, but found 26)",
+		},
+		{
+			name:  "way too many",
+			field: "things",
+			attrs: numberedReqAttrs(1000),
+			exp:   "too many things (max 25, but found 1000)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRequiredAttributesCount(tc.field, tc.attrs)
+			if len(tc.exp) > 0 {
+				assert.EqualError(t, err, tc.exp, "ValidateRequiredAttributesCount")
+			} else {
+				assert.NoError(t, err, "ValidateRequiredAttributesCount")
+			}
 		})
 	}
 }

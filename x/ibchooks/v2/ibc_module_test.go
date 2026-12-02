@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
+	banktestutil "github.com/cosmos/cosmos-sdk/x/bank/testutil"
 	transfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	channeltypes "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
@@ -19,6 +23,7 @@ import (
 	"github.com/provenance-io/provenance/x/ibchooks/keeper"
 	"github.com/provenance-io/provenance/x/ibchooks/types"
 	v2 "github.com/provenance-io/provenance/x/ibchooks/v2"
+	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
 // --- helpers ---
@@ -88,6 +93,39 @@ func newMockApp() *mockApp {
 			Status:          channeltypesv2.PacketStatus_Success,
 			Acknowledgement: []byte(`{"result":"ok"}`),
 		},
+	}
+}
+
+// requireErrorAck checks that the result is a failure with an error acknowledgement that has the expected
+// ABCI code, and that an ibc-acknowledgement-error event was emitted for expErr with an error-context
+// that contains expContext.
+func requireErrorAck(t *testing.T, ctx sdk.Context, result channeltypesv2.RecvPacketResult, expErr error, expCode uint32, expContext string) {
+	t.Helper()
+	require.Equal(t, channeltypesv2.PacketStatus_Failure, result.Status, "result status")
+
+	var ack channeltypes.Acknowledgement
+	require.NoError(t, channeltypes.SubModuleCdc.UnmarshalJSON(result.Acknowledgement, &ack), "unmarshal acknowledgement")
+	require.False(t, ack.Success(), "acknowledgement success")
+	expAckErr := fmt.Sprintf("ABCI code: %d: error handling packet: see events for details", expCode)
+	assert.Equal(t, expAckErr, ack.GetError(), "acknowledgement error")
+
+	var errAttrs, ctxAttrs []string
+	for _, event := range ctx.EventManager().Events() {
+		if event.Type != "ibc-acknowledgement-error" {
+			continue
+		}
+		for _, attr := range event.Attributes {
+			switch attr.Key {
+			case "error":
+				errAttrs = append(errAttrs, attr.Value)
+			case "error-context":
+				ctxAttrs = append(ctxAttrs, attr.Value)
+			}
+		}
+	}
+	assert.Equal(t, []string{expErr.Error()}, errAttrs, "ibc-acknowledgement-error event error attributes")
+	if assert.Len(t, ctxAttrs, 1, "ibc-acknowledgement-error event error-context attributes") {
+		assert.Contains(t, ctxAttrs[0], expContext, "ibc-acknowledgement-error event error-context")
 	}
 }
 
@@ -353,6 +391,7 @@ func TestOnRecvPacket_WasmMemo_ContractMismatch(t *testing.T) {
 	result := mw.OnRecvPacket(ctx, "src-client", "dst-client", 1, payload, nil)
 	assert.Equal(t, channeltypesv2.PacketStatus_Failure, result.Status, "contract/receiver mismatch should fail")
 	assert.False(t, app.onRecvPacketCalled, "should not delegate on validation error")
+	requireErrorAck(t, ctx, result, types.ErrMsgValidation, 2, `wasm["contract"] should be the same as the receiver of the packet`)
 }
 
 func TestOnRecvPacket_WasmMemo_InvalidContract(t *testing.T) {
@@ -367,6 +406,7 @@ func TestOnRecvPacket_WasmMemo_InvalidContract(t *testing.T) {
 	result := mw.OnRecvPacket(ctx, "src-client", "dst-client", 1, payload, nil)
 	assert.Equal(t, channeltypesv2.PacketStatus_Failure, result.Status, "invalid contract address should fail")
 	assert.False(t, app.onRecvPacketCalled)
+	requireErrorAck(t, ctx, result, types.ErrMsgValidation, 2, `wasm["contract"] is not a valid bech32 address`)
 }
 
 func TestOnRecvPacket_WasmMemo_ModifiesReceiver(t *testing.T) {
@@ -402,6 +442,7 @@ func TestOnRecvPacket_WasmMemo_ModifiesReceiver(t *testing.T) {
 	// Wasm execution will fail (no real contract deployed), so expect a failure result.
 	assert.Equal(t, channeltypesv2.PacketStatus_Failure, result.Status,
 		"should fail because the wasm contract does not exist")
+	requireErrorAck(t, ctx, result, types.ErrWasmError, 6, "no such contract")
 
 	// Verify the receiver was modified to the derived intermediate sender.
 	modifiedData, err := transfertypes.UnmarshalPacketData(
@@ -846,4 +887,65 @@ func TestOnRecvPacket_ProtobufEncoding_WasmRewrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, expectedSender, modifiedData.Receiver,
 		"receiver should be rewritten for protobuf-encoded wasm-routed packet")
+}
+
+func TestOnRecvPacket_SquattedMarkerAddr(t *testing.T) {
+	// Anyone can create a (non-marker) account at an ibc denom's marker address (e.g. with MsgCreateVestingAccount).
+	// That account must not prevent that denom from being received.
+	app := newMockApp()
+	provApp := provenanceapp.Setup(t)
+	ctx := provApp.BaseApp.NewContext(false).WithEventManager(sdk.NewEventManager())
+	mw := v2.NewIBCModule(
+		app,
+		provApp.IBCKeeper,
+		provApp.IBCHooksKeeper,
+		provApp.WasmKeeper,
+		provApp.Ics20MarkerHooks,
+		sdk.GetConfig().GetBech32AccountAddrPrefix(),
+	)
+
+	data := sampleData()
+	data.Memo = ""
+	payload := makePayload(t, data, transfertypes.EncodingJSON)
+	ibcDenom := transfertypes.NewDenom(data.Denom, transfertypes.NewHop(payload.DestinationPort, "dst-client")).IBCDenom()
+	markerAddr := markertypes.MustGetMarkerAddress(ibcDenom)
+
+	planter := sdk.AccAddress("planter_____________")
+	amt := sdk.NewCoins(sdk.NewInt64Coin("plantcoin", 1))
+	require.NoError(t, banktestutil.FundAccount(ctx, provApp.BankKeeper, planter, amt), "FundAccount(planter)")
+	plantMsg := vestingtypes.NewMsgCreateVestingAccount(planter, markerAddr, amt, time.Now().Add(time.Hour).Unix(), false)
+	_, err := vesting.NewMsgServerImpl(provApp.AccountKeeper, provApp.BankKeeper).CreateVestingAccount(ctx, plantMsg)
+	require.NoError(t, err, "CreateVestingAccount(%s)", markerAddr)
+	_, err = provApp.MarkerKeeper.GetMarker(ctx, markerAddr)
+	require.Error(t, err, "GetMarker(%s) after planting a non-marker account", markerAddr)
+
+	result := mw.OnRecvPacket(ctx, "src-client", "dst-client", 1, payload, nil)
+	assert.Equal(t, channeltypesv2.PacketStatus_Success, result.Status, "result status, ack: %s", string(result.Acknowledgement))
+	assert.True(t, app.onRecvPacketCalled, "app.OnRecvPacket called")
+
+	marker, err := provApp.MarkerKeeper.GetMarkerByDenom(ctx, ibcDenom)
+	require.NoError(t, err, "GetMarkerByDenom(%q)", ibcDenom)
+	assert.Equal(t, ibcDenom, marker.GetDenom(), "marker denom")
+}
+
+func TestOnRecvPacket_InvalidUnwoundDenom(t *testing.T) {
+	// A denom that's coming back to this chain (prefixed with the packet's source port/client), but with an
+	// unparsable remainder, ends up as "ibc/a b", which has the "ibc/" prefix, but isn't a valid denom.
+	// That should result in an error ack (not a panic).
+	app := newMockApp()
+	mw, ctx := newTestModule(t, app)
+
+	srcClient := "07-tendermint-0"
+	data := sampleData()
+	data.Memo = ""
+	data.Denom = "transfer/" + srcClient + "/ibc/a b"
+	payload := makePayload(t, data, transfertypes.EncodingJSON)
+
+	var result channeltypesv2.RecvPacketResult
+	testFunc := func() {
+		result = mw.OnRecvPacket(ctx, srcClient, "dst-client", 1, payload, nil)
+	}
+	require.NotPanics(t, testFunc, "OnRecvPacket")
+	assert.False(t, app.onRecvPacketCalled, "app.OnRecvPacket called")
+	requireErrorAck(t, ctx, result, types.ErrMarkerError, 12, "invalid denom: ibc/a b")
 }

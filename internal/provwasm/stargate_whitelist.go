@@ -41,7 +41,6 @@ import (
 	nametypes "github.com/provenance-io/provenance/x/name/types"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 	"github.com/provenance-io/provenance/x/sanction"
-	triggertypes "github.com/provenance-io/provenance/x/trigger/types"
 )
 
 // stargateWhitelist keeps whitelist and its deterministic
@@ -199,7 +198,8 @@ func init() {
 	// wasm
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/ContractHistory", &wasmtypes.QueryContractHistoryResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/ContractsByCode", &wasmtypes.QueryContractsByCodeResponse{})
-	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/SmartContractState", &wasmtypes.QuerySmartContractStateResponse{})
+	// Don't include the SmartContractState query in stargate because it runs on its own gas meter, then ignores how much gas was spent.
+	// setWhitelistedQuery("/cosmwasm.wasm.v1.Query/SmartContractState", &wasmtypes.QuerySmartContractStateResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/Code", &wasmtypes.QueryCodeResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/Codes", &wasmtypes.QueryCodesResponse{})
 	setWhitelistedQuery("/cosmwasm.wasm.v1.Query/PinnedCodes", &wasmtypes.QueryPinnedCodesResponse{})
@@ -329,10 +329,6 @@ func init() {
 	setWhitelistedQuery("/cosmos.sanction.v1beta1.Query/TemporaryEntries", &sanction.QueryTemporaryEntriesResponse{})
 	setWhitelistedQuery("/cosmos.sanction.v1beta1.Query/Params", &sanction.QueryParamsResponse{})
 
-	// trigger
-	setWhitelistedQuery("/provenance.trigger.v1.Query/TriggerByID", &triggertypes.QueryTriggerByIDResponse{})
-	setWhitelistedQuery("/provenance.trigger.v1.Query/Triggers", &triggertypes.QueryTriggersResponse{})
-
 	// vault
 	setWhitelistedQuery("/provlabs.vault.v1.Query/Vaults", &vaulttypes.QueryVaultsResponse{})
 	setWhitelistedQuery("/provlabs.vault.v1.Query/Vault", &vaulttypes.QueryVaultResponse{})
@@ -360,7 +356,7 @@ func GetWhitelistedQuery(queryPath string) (proto.Message, error) {
 	}
 	// Build a fresh zero-value instance of the same concrete type.
 	rt := reflect.TypeOf(protoResponseType)
-	if rt.Kind() != reflect.Ptr {
+	if rt.Kind() != reflect.Pointer {
 		return nil, wasmvmtypes.Unknown{}
 	}
 	freshAny := reflect.New(rt.Elem()).Interface()

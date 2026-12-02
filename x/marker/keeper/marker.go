@@ -2,13 +2,19 @@ package keeper
 
 import (
 	"fmt"
+	"math"
+	"slices"
 
 	vaulttypes "github.com/provlabs/vault/types"
 
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
+	"cosmossdk.io/x/feegrant"
+	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 
 	"github.com/cosmos/cosmos-sdk/telemetry"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/query"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
@@ -17,7 +23,10 @@ import (
 	"github.com/provenance-io/provenance/x/marker/types"
 )
 
-// GetMarkerByDenom looks up marker with the given denom
+// GetMarkerByDenom looks up marker with the given denom. The returned marker's
+// AccessControl is always empty — see GetMarkerByDenomWithPerms if you need the
+// marker's permissions, or use the dedicated permission methods directly
+// (HasAccess, ValidateHasAccess, GetMarkerAccessList, etc).
 func (k Keeper) GetMarkerByDenom(ctx sdk.Context, denom string) (types.MarkerAccountI, error) {
 	defer telemetry.MeasureSince(telemetry.Now(), types.ModuleName, "get_marker_by_denom")
 
@@ -39,7 +48,7 @@ func (k Keeper) GetMarkerByDenom(ctx sdk.Context, denom string) (types.MarkerAcc
 func (k Keeper) AddMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) error {
 	defer telemetry.MeasureSince(telemetry.Now(), types.ModuleName, "add_marker_account")
 
-	if err := marker.Validate(); err != nil {
+	if err := marker.ValidateWithAccessControl(); err != nil {
 		return err
 	}
 	markerAddress := types.MustGetMarkerAddress(marker.GetDenom())
@@ -58,12 +67,20 @@ func (k Keeper) AddMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) e
 			// account exists, is not a marker, and has been signed for
 			return fmt.Errorf("account at %s is not a marker account", markerAddress.String())
 		}
+		// Any other type of account gets overwritten with the marker account.
 	}
 
 	// set base account number
 	marker = k.NewMarker(ctx, marker)
 
-	if err := marker.Validate(); err != nil {
+	if err := marker.ValidateWithAccessControl(); err != nil {
+		return err
+	}
+
+	// Get rid of any denom metadata that might exist from a previous incarnation of this marker.
+	// We do this here (instead of when canceling or deleting a marker) so that the old one
+	// sticks around, in case we need the info from it.
+	if err := k.bankKeeper.DeleteDenomMetaData(ctx, marker.GetDenom()); err != nil {
 		return err
 	}
 
@@ -98,7 +115,7 @@ func (k Keeper) AddAccess(
 	// marker is fixed/active, assert permission to make changes by checking for Grant Permission
 	case types.StatusFinalized, types.StatusActive:
 		if (!caller.Equals(m.GetManager()) || m.GetStatus() != types.StatusFinalized) &&
-			!m.AddressHasAccess(caller, types.Access_Admin) {
+			!k.HasAccess(ctx, m.GetAddress(), caller, types.Access_Admin) {
 			return fmt.Errorf("%s is not authorized to make access list changes against finalized/active %s marker",
 				caller, m.GetDenom())
 		}
@@ -109,13 +126,13 @@ func (k Keeper) AddAccess(
 		if !mgr.Equals(caller) && m.GetStatus() == types.StatusProposed {
 			return fmt.Errorf("updates to pending marker %s can only be made by %s", m.GetDenom(), mgr)
 		}
-		if err = m.GrantAccess(grant); err != nil {
+		if err = k.mergeAccess(ctx, m.GetAddress(), grant); err != nil {
 			return fmt.Errorf("access grant failed: %w", err)
 		}
-		if err := m.Validate(); err != nil {
+		if err = validateGrantForMarker(m, grant); err != nil {
 			return err
 		}
-		if err := k.SetMarker(ctx, m); err != nil {
+		if err = k.SetAccess(ctx, m.GetAddress(), grant.GetAddress(), grant.GetAccessList()); err != nil {
 			return err
 		}
 	// Undefined, Cancelled, Destroyed -- no modifications are supported in these states
@@ -141,7 +158,7 @@ func (k Keeper) RemoveAccess(ctx sdk.Context, caller sdk.AccAddress, denom strin
 	// marker is fixed/active, assert permission to make changes by checking for Grant Permission
 	case types.StatusFinalized, types.StatusActive:
 		if (!caller.Equals(m.GetManager()) || m.GetStatus() != types.StatusFinalized) &&
-			!m.AddressHasAccess(caller, types.Access_Admin) {
+			!k.HasAccess(ctx, m.GetAddress(), caller, types.Access_Admin) {
 			return fmt.Errorf("%s is not authorized to make access list changes against finalized/active %s marker",
 				caller, m.GetDenom())
 		}
@@ -152,13 +169,10 @@ func (k Keeper) RemoveAccess(ctx sdk.Context, caller sdk.AccAddress, denom strin
 		if !mgr.Equals(caller) && m.GetStatus() == types.StatusProposed {
 			return fmt.Errorf("updates to pending marker %s can only be made by %s", m.GetDenom(), mgr.String())
 		}
-		if err = m.RevokeAccess(remove); err != nil {
-			return fmt.Errorf("access revoke failed: %w", err)
-		}
-		if err := m.Validate(); err != nil {
+		if err = k.validateAccessControl(ctx, m, remove); err != nil {
 			return err
 		}
-		if err := k.SetMarker(ctx, m); err != nil {
+		if err := k.RevokeAccessEntry(ctx, m.GetAddress(), remove); err != nil {
 			return err
 		}
 	// Undefined, Cancelled, Destroyed -- no modifications are supported in these states
@@ -183,7 +197,7 @@ func (k Keeper) WithdrawCoins(
 	if err != nil {
 		return fmt.Errorf("marker not found for %s: %w", denom, err)
 	}
-	if err = m.ValidateAddressHasAccess(caller, types.Access_Withdraw); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), caller, types.Access_Withdraw); err != nil {
 		return err
 	}
 
@@ -192,10 +206,13 @@ func (k Keeper) WithdrawCoins(
 		return err
 	}
 
-	// check to see if marker is active (the coins created by a marker can only be withdrawn when it is active)
-	// any other coins that may be present (collateralized assets?) can be transferred
+	// Check to see if marker is active. The coins created by a marker can only be withdrawn when it is active.
+	// Any other coins that may be present (collateralized assets?) can be withdrawn with any status.
 	if m.GetStatus() != types.StatusActive {
-		return fmt.Errorf("cannot withdraw marker created coins from a marker that is not in Active status")
+		markerAmt := coins.AmountOf(denom)
+		if !markerAmt.IsZero() {
+			return fmt.Errorf("cannot withdraw marker created coins from a marker that is not in Active status")
+		}
 	}
 
 	if recipient.Empty() {
@@ -205,7 +222,17 @@ func (k Keeper) WithdrawCoins(
 	if k.bankKeeper.BlockedAddr(recipient) {
 		return fmt.Errorf("%s is not allowed to receive funds", recipient)
 	}
-
+	// The send below skips the send restrictions, so coins of other markers held in this marker's account
+	// are checked here against their own marker's rules, with the caller as the transfer agent.
+	toMarker, _ := k.GetMarker(ctx, recipient)
+	for _, coin := range coins {
+		if coin.Denom == m.GetDenom() {
+			continue
+		}
+		if err = k.validateSendDenom(ctx, m.GetAddress(), recipient, []sdk.AccAddress{caller}, coin.Denom, toMarker); err != nil {
+			return fmt.Errorf("cannot withdraw %s from %s marker: %w", coin.Denom, m.GetDenom(), err)
+		}
+	}
 	if err := k.bankKeeper.SendCoins(types.WithBypass(ctx), m.GetAddress(), recipient, coins); err != nil {
 		return err
 	}
@@ -226,7 +253,7 @@ func (k Keeper) MintCoin(ctx sdk.Context, caller sdk.AccAddress, coin sdk.Coin) 
 	if err != nil {
 		return fmt.Errorf("marker not found for %s: %w", coin.Denom, err)
 	}
-	if err = m.ValidateAddressHasAccess(caller, types.Access_Mint); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), caller, types.Access_Mint); err != nil {
 		return err
 	}
 
@@ -235,6 +262,9 @@ func (k Keeper) MintCoin(ctx sdk.Context, caller sdk.AccAddress, coin sdk.Coin) 
 	// mint actual coin.
 	case m.GetStatus() == types.StatusProposed || m.GetStatus() == types.StatusFinalized:
 		total := m.GetSupply().Add(coin)
+		if err = k.validateSupplyWithinMax(ctx, total.Amount); err != nil {
+			return err
+		}
 		if err = m.SetSupply(total); err != nil {
 			return err
 		}
@@ -268,7 +298,7 @@ func (k Keeper) BurnCoin(ctx sdk.Context, caller sdk.AccAddress, coin sdk.Coin) 
 	if err != nil {
 		return fmt.Errorf("marker not found for %s: %w", coin.Denom, err)
 	}
-	if err = m.ValidateAddressHasAccess(caller, types.Access_Burn); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), caller, types.Access_Burn); err != nil {
 		return err
 	}
 
@@ -281,6 +311,9 @@ func (k Keeper) BurnCoin(ctx sdk.Context, caller sdk.AccAddress, coin sdk.Coin) 
 			return err
 		}
 		if err = m.Validate(); err != nil {
+			return err
+		}
+		if err = k.validateAccessControl(ctx, m); err != nil {
 			return err
 		}
 		if err := k.SetMarker(ctx, m); err != nil {
@@ -356,10 +389,8 @@ func (k Keeper) IncreaseSupply(ctx sdk.Context, marker types.MarkerAccountI, coi
 
 	inCirculation := sdk.NewCoin(marker.GetDenom(), k.bankKeeper.GetSupply(ctx, marker.GetDenom()).Amount)
 	total := inCirculation.Add(coin)
-	maxAllowed := sdk.NewCoin(marker.GetDenom(), k.GetMaxSupply(ctx))
-	if total.Amount.GT(maxAllowed.Amount) {
-		return fmt.Errorf(
-			"requested supply %s exceeds maximum allowed value %s", total.Amount.String(), maxAllowed.Amount.String())
+	if err := k.validateSupplyWithinMax(ctx, total.Amount); err != nil {
+		return err
 	}
 
 	// If the marker has a fixed supply then adjust the supply to match the new total
@@ -435,12 +466,6 @@ func (k Keeper) FinalizeMarker(ctx sdk.Context, caller sdk.Address, denom string
 	if m.GetStatus() != types.StatusProposed {
 		return fmt.Errorf("can only finalize markeraccounts in the Proposed status")
 	}
-
-	// verify marker configuration is sane
-	if err = m.Validate(); err != nil {
-		return fmt.Errorf("invalid marker, cannot be finalized: %w", err)
-	}
-
 	// Amount to mint is typically the defined supply however...
 	supplyRequest := m.GetSupply()
 
@@ -467,6 +492,9 @@ func (k Keeper) FinalizeMarker(ctx sdk.Context, caller sdk.Address, denom string
 		return fmt.Errorf("could not transition marker account state to finalized: %w", err)
 	}
 	if err := m.Validate(); err != nil {
+		return err
+	}
+	if err := k.validateAccessControl(ctx, m); err != nil {
 		return err
 	}
 	if err := k.SetMarker(ctx, m); err != nil {
@@ -500,6 +528,9 @@ func (k Keeper) ActivateMarker(ctx sdk.Context, caller sdk.Address, denom string
 
 	// Amount to mint is typically the defined supply however...
 	supplyRequest := m.GetSupply()
+	if err = k.validateSupplyWithinMax(ctx, supplyRequest.Amount); err != nil {
+		return err
+	}
 
 	// Any pre-existing coin amounts for our denom need to be removed from our amount to mint
 	preexistingCoin := sdk.NewCoin(m.GetDenom(), k.bankKeeper.GetSupply(ctx, m.GetDenom()).Amount)
@@ -545,7 +576,7 @@ func (k Keeper) CancelMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 	switch m.GetStatus() {
 	case types.StatusFinalized, types.StatusActive:
 		// for active or finalized markers the caller must be assigned permission to perform this action.
-		if err = m.ValidateAddressHasAccess(caller, types.Access_Delete); err != nil {
+		if err = k.ValidateHasAccess(ctx, m.GetAddress(), caller, types.Access_Delete); err != nil {
 			return err
 		}
 		// for finalized/active we need to ensure the full coin supply has been recalled as it will all be burned.
@@ -558,9 +589,10 @@ func (k Keeper) CancelMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 				" ensure marker account holds the entire supply of %s", inCirculation, totalSupply, denom)
 		}
 	case types.StatusProposed:
-		// for a proposed marker either the manager or someone assigned `delete` can perform this action
-		if err = m.ValidateAddressHasAccess(caller, types.Access_Delete); err != nil && !m.GetManager().Equals(caller) {
-			return err
+		// for a proposed marker either the manager or someone assigned `delete` can perform this action.
+		if !k.HasAccess(ctx, m.GetAddress(), caller, types.Access_Delete) && !m.GetManager().Equals(caller) {
+			return fmt.Errorf("%s does not have %s access on %s marker and is not the manager",
+				caller, types.Access_Delete, m.GetDenom())
 		}
 	case types.StatusCancelled:
 		return nil // nothing to be done here.
@@ -593,18 +625,20 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 	}
 
 	// either the manager [set if a proposed marker was cancelled] or someone assigned `delete` can perform this action
-	if err = m.ValidateAddressHasAccess(caller, types.Access_Delete); err != nil && !m.GetManager().Equals(caller) {
-		return err
+	if !k.HasAccess(ctx, m.GetAddress(), caller, types.Access_Delete) && !m.GetManager().Equals(caller) {
+		return fmt.Errorf("%s does not have %s access on %s marker and is not the manager",
+			caller, types.Access_Delete, m.GetDenom())
 	}
 
 	// status must currently be set to cancelled
 	if m.GetStatus() != types.StatusCancelled {
-		return fmt.Errorf("can only delete markeraccounts in the Cancelled status")
+		return fmt.Errorf("can only delete marker accounts in the Cancelled status")
 	}
 
 	// require full supply of coin for marker to be contained within the marker account (no outstanding delegations)
+	mAddr := m.GetAddress()
 	totalSupply := k.bankKeeper.GetSupply(ctx, denom).Amount
-	escrow := k.bankKeeper.GetAllBalances(ctx, m.GetAddress())
+	escrow := k.bankKeeper.GetAllBalances(ctx, mAddr)
 	inCirculation := totalSupply.Sub(escrow.AmountOf(denom))
 	if inCirculation.GT(sdkmath.ZeroInt()) {
 		// use %v since %d doesn't apply to Int (wraps big.Int)
@@ -617,9 +651,14 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 		return fmt.Errorf("could not decrease marker supply %s: %w", denom, err)
 	}
 
-	escrow = k.bankKeeper.GetAllBalances(ctx, m.GetAddress())
+	escrow = k.bankKeeper.GetAllBalances(ctx, mAddr)
 	if !escrow.IsZero() {
 		return fmt.Errorf("can not destroy marker due to balances in escrow: %s", escrow)
+	}
+
+	// Delete all the feegrants and authz grants issued by the marker.
+	if err = k.removeFeeGrantsFromMarker(ctx, mAddr); err != nil {
+		return fmt.Errorf("failed to remove fee grants issued by marker %s: %w", mAddr, err)
 	}
 
 	// get the updated state of the marker after supply burn...
@@ -642,6 +681,49 @@ func (k Keeper) DeleteMarker(ctx sdk.Context, caller sdk.AccAddress, denom strin
 	return ctx.EventManager().EmitTypedEvent(markerDeleteEvent)
 }
 
+// removeFeeGrantsFromMarker revokes all fee allowances that were granted by the given marker address.
+func (k Keeper) removeFeeGrantsFromMarker(ctx sdk.Context, markerAddr sdk.AccAddress) error {
+	granter := markerAddr.String()
+
+	// The feegrant store is keyed by grantee first, so looking up allowances by granter scans every allowance.
+	// We use an infinite gas meter for just the lookup so that cost doesn't depend on how many allowances exist
+	// on chain. Gas is still charged for each revocation below. If a marker has too many allowances to revoke in
+	// one Tx, they can be revoked using RevokeGrantAllowance before deleting the marker.
+	// Don't use a limit of math.MaxUint64 here. The pagination adds 1 to it (overflowing to 0) which can cause
+	// it to stop early. So we use math.MaxUint64-1 to get them all at once, but still follow the next key, just in case.
+	lookupCtx := ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+	var grants []*feegrant.Grant
+	var nextKey []byte
+	for {
+		resp, err := k.feegrantKeeper.AllowancesByGranter(lookupCtx, &feegrant.QueryAllowancesByGranterRequest{
+			Granter:    granter,
+			Pagination: &query.PageRequest{Key: nextKey, Limit: math.MaxUint64 - 1},
+		})
+		if err != nil {
+			return fmt.Errorf("could not look up fee allowances: %w", err)
+		}
+		grants = append(grants, resp.Allowances...)
+		if resp.Pagination == nil || len(resp.Pagination.NextKey) == 0 {
+			break
+		}
+		nextKey = resp.Pagination.NextKey
+	}
+
+	if len(grants) == 0 {
+		return nil
+	}
+
+	server := feegrantkeeper.NewMsgServerImpl(k.feegrantKeeper)
+	for _, grant := range grants {
+		msg := &feegrant.MsgRevokeAllowance{Granter: granter, Grantee: grant.Grantee}
+		if _, err := server.RevokeAllowance(ctx, msg); err != nil {
+			return fmt.Errorf("could not revoke fee allowance to %s: %w", grant.Grantee, err)
+		}
+	}
+
+	return nil
+}
+
 // TransferCoin transfers restricted coins between to accounts when the administrator account holds the transfer
 // access right and the marker type is restricted_coin
 func (k Keeper) TransferCoin(ctx sdk.Context, from, to, admin sdk.AccAddress, amount sdk.Coin) error {
@@ -660,9 +742,11 @@ func (k Keeper) TransferCoin(ctx sdk.Context, from, to, admin sdk.AccAddress, am
 		return fmt.Errorf("marker type is not restricted_coin, brokered transfer not supported")
 	}
 
-	adminCanForceTransfer := m.AddressHasAccess(admin, types.Access_ForceTransfer)
-	if err = m.ValidateAddressHasAccess(admin, types.Access_Transfer); err != nil && !adminCanForceTransfer {
-		return err
+	adminCanForceTransfer := k.HasAccess(ctx, m.GetAddress(), admin, types.Access_ForceTransfer)
+	if !adminCanForceTransfer {
+		if err := k.ValidateHasAccess(ctx, m.GetAddress(), admin, types.Access_Transfer); err != nil {
+			return err
+		}
 	}
 
 	// If going to a restricted marker, the admin must have deposit access on that marker too.
@@ -729,19 +813,13 @@ func (k Keeper) canForceTransferFrom(ctx sdk.Context, from sdk.AccAddress) bool 
 	// sequence. This also prevents other force transfers that wouldn't cause problems, though.
 	// For example, some funds got erroneously sent to a new account that no one has a key for.
 	// If the forced transfer is absolutely required, use a governance proposal with a MsgSend.
-	if acc.GetSequence() != 0 {
+	if acc.GetSequence() != 0 || acc.GetPubKey() != nil {
 		return true
 	}
 
 	// Allow force transfers out of marker accounts, unless the marker is a vault's principal account.
 	if marker, isMarker := acc.(types.MarkerAccountI); isMarker {
-		// A vault's principal marker uses the vault's share denom, and its address is derived from that denom.
-		vaultAcc := k.authKeeper.GetAccount(ctx, vaulttypes.GetVaultAddress(marker.GetDenom()))
-		if vaultAcc == nil {
-			return true
-		}
-		_, isVault := vaultAcc.(vaulttypes.VaultAccountI)
-		return !isVault
+		return !k.isVaultPrincipalMarker(ctx, marker)
 	}
 
 	// Allow force transfers out of market accounts too.
@@ -750,6 +828,17 @@ func (k Keeper) canForceTransferFrom(ctx sdk.Context, from sdk.AccAddress) bool 
 	}
 
 	return false
+}
+
+// isVaultPrincipalMarker reports whether the marker is a vault's principal account.
+// A vault's principal marker uses the vault's share denom, and the vault's address is derived from that denom.
+func (k Keeper) isVaultPrincipalMarker(ctx sdk.Context, marker types.MarkerAccountI) bool {
+	vaultAcc := k.authKeeper.GetAccount(ctx, vaulttypes.GetVaultAddress(marker.GetDenom()))
+	if vaultAcc == nil {
+		return false
+	}
+	_, isVault := vaultAcc.(vaulttypes.VaultAccountI)
+	return isVault
 }
 
 // IbcTransferCoin transfers restricted coins between two chains when the administrator account holds the transfer
@@ -771,7 +860,7 @@ func (k Keeper) IbcTransferCoin(
 	if m.GetMarkerType() != types.MarkerType_RestrictedCoin {
 		return fmt.Errorf("marker type is not restricted_coin, brokered transfer not supported")
 	}
-	if err = m.ValidateAddressHasAccess(admin, types.Access_Transfer); err != nil {
+	if err = k.ValidateHasAccess(ctx, m.GetAddress(), admin, types.Access_Transfer); err != nil {
 		return err
 	}
 	to, err := sdk.AccAddressFromBech32(receiver)
@@ -787,12 +876,11 @@ func (k Keeper) IbcTransferCoin(
 
 	// checking if escrow account has transfer auth, if not add it
 	escrowAccount := ibctypes.GetEscrowAddress(sourcePort, sourceChannel)
-	if !m.AddressHasAccess(escrowAccount, types.Access_Transfer) {
-		err = m.GrantAccess(types.NewAccessGrant(escrowAccount, []types.Access{types.Access_Transfer}))
+	escrowPerms := k.GetAccess(ctx, m.GetAddress(), escrowAccount)
+	if !slices.Contains(escrowPerms, types.Access_Transfer) {
+		// Add transfer to whatever the escrow account already has (don't overwrite it).
+		err = k.SetAccess(ctx, m.GetAddress(), escrowAccount, append(escrowPerms, types.Access_Transfer))
 		if err != nil {
-			return err
-		}
-		if err := k.SetMarker(ctx, m); err != nil {
 			return err
 		}
 	}
@@ -849,8 +937,9 @@ func (k Keeper) SetMarkerDenomMetadata(ctx sdk.Context, metadata banktypes.Metad
 	if markerErr != nil {
 		return fmt.Errorf("marker not found for %s: %w", metadata.Base, markerErr)
 	}
-	if err := marker.ValidateAddressHasAccess(caller, types.Access_Admin); err != nil && !marker.GetManager().Equals(caller) {
-		return err
+	if !k.HasAccess(ctx, marker.GetAddress(), caller, types.Access_Admin) && !marker.GetManager().Equals(caller) {
+		return fmt.Errorf("%s does not have %s access on %s marker and is not the manager",
+			caller, types.Access_Admin, marker.GetDenom())
 	}
 
 	var existing *banktypes.Metadata
@@ -876,6 +965,15 @@ func (k Keeper) SetDenomMetaData(ctx sdk.Context, metadata banktypes.Metadata, c
 	)
 
 	return ctx.EventManager().EmitTypedEvent(markerSetDenomMetaEvent)
+}
+
+// validateSupplyWithinMax returns an error if the provided total supply is greater than the max_supply param.
+func (k Keeper) validateSupplyWithinMax(ctx sdk.Context, total sdkmath.Int) error {
+	maxAllowed := k.GetMaxSupply(ctx)
+	if total.GT(maxAllowed) {
+		return fmt.Errorf("requested supply %s exceeds maximum allowed value %s", total, maxAllowed)
+	}
+	return nil
 }
 
 // AddFinalizeAndActivateMarker adds marker, finalizes, and then activates it
@@ -906,5 +1004,5 @@ func (k Keeper) validateSendToMarker(ctx sdk.Context, toAddr, admin sdk.AccAddre
 	if marker.GetMarkerType() != types.MarkerType_RestrictedCoin && !marker.RequiresDepositAccess() {
 		return nil
 	}
-	return marker.ValidateAddressHasAccess(admin, types.Access_Deposit)
+	return k.ValidateHasAccess(ctx, marker.GetAddress(), admin, types.Access_Deposit)
 }

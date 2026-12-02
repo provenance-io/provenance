@@ -1,12 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-
-	wasmtypes "github.com/CosmWasm/wasmd/x/wasm/types"
+	"time"
 
 	storetypes "cosmossdk.io/store/types"
+	"cosmossdk.io/x/feegrant"
+	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
@@ -15,7 +17,7 @@ import (
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
 
-	flatfeestypes "github.com/provenance-io/provenance/x/flatfees/types"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
 // appUpgrade is an internal structure for defining all things for an upgrade.
@@ -42,8 +44,8 @@ type appUpgrade struct {
 // Entries should be in chronological/alphabetical order, earliest first.
 // I.e. Brand-new flowers should be added to the bottom with the rcs first, then the non-rc.
 var upgrades = map[string]appUpgrade{
-	"geranium-rc1": { // Upgrade for v1.31.0-rc1
-		Deleted: []string{"quarantine"},
+	"hibiscus-rc1": { // Upgrade for v1.32.0-rc1
+		Deleted: []string{"trigger"},
 		Handler: func(ctx sdk.Context, app *App, vm module.VersionMap) (module.VersionMap, error) {
 			var err error
 			if vm, err = runModuleMigrations(ctx, app, vm); err != nil {
@@ -60,17 +62,21 @@ var upgrades = map[string]appUpgrade{
 				return nil, err
 			}
 
-			if err = setContractStoreBundleFees(ctx, app); err != nil {
+			if err = removeOrphanedFeeGrants(ctx, app); err != nil {
 				return nil, err
 			}
 
-			updateConversionFactor(ctx, app)
+			fixFeegrantRevokeList(ctx, app)
+
+			if err = deleteScopelessSessions(ctx, app); err != nil {
+				return nil, err
+			}
 
 			return vm, nil
 		},
 	},
-	"geranium": { // Upgrade for v1.31.0
-		Deleted: []string{"quarantine"},
+	"hibiscus": { // Upgrade for v1.32.0
+		Deleted: []string{"trigger"},
 		Handler: func(ctx sdk.Context, app *App, vm module.VersionMap) (module.VersionMap, error) {
 			var err error
 			if vm, err = runModuleMigrations(ctx, app, vm); err != nil {
@@ -87,14 +93,15 @@ var upgrades = map[string]appUpgrade{
 				return nil, err
 			}
 
-			if err = setContractStoreBundleFees(ctx, app); err != nil {
+			if err = removeOrphanedFeeGrants(ctx, app); err != nil {
 				return nil, err
 			}
 
-			updateConversionFactor(ctx, app)
+			fixFeegrantRevokeList(ctx, app)
 
-			// geranium only
-			addFlatFeesOracleAddress(ctx, app, "pb1v5cdk7pt6l7f2lete654kvkk3qhzq0nsk35dw0")
+			if err = deleteScopelessSessions(ctx, app); err != nil {
+				return nil, err
+			}
 
 			return vm, nil
 		},
@@ -324,54 +331,163 @@ var (
 	_ = unlockVestingAccounts
 )
 
-// setContractStoreBundleFees sets the flat fees for MsgStoreAndInstantiateContract and
-// MsgStoreAndMigrateContract to $100 (100,000 musd) each.
-func setContractStoreBundleFees(ctx sdk.Context, app *App) error {
-	ctx.Logger().Info("Setting MsgStoreAndInstantiateContract and MsgStoreAndMigrateContract flat fees.")
+// removeOrphanedFeeGrants revokes all fee grants whose granter account no longer exists.
+// These are left over from markers that were deleted before deleting a marker also revoked its fee grants.
+// If not removed, they'd come back to life if a marker with the same denom were created again.
+//
+// It also deletes all self-grants (granter = grantee), orphaned or not. Those could only be created through
+// the marker module's GrantAllowance endpoint (now prevented), are never used, and can't be revoked
+// through the feegrant msg server. Leaving them would cause DeleteMarker to fail for such a marker.
+// Self-grants are deleted directly from state; their expiration queue entries are left for
+// fixFeegrantRevokeList (stale queue entries are harmless to the feegrant pruning anyway).
+func removeOrphanedFeeGrants(ctx sdk.Context, app *App) error {
+	ctx.Logger().Info("Removing orphaned fee grants.")
 
-	fees := []flatfeestypes.MsgFee{
-		{
-			MsgTypeUrl: sdk.MsgTypeURL(&wasmtypes.MsgStoreAndInstantiateContract{}),
-			Cost:       sdk.NewCoins(sdk.NewInt64Coin("musd", 100000)), // $100, same as MsgStoreCode.
-		},
-		{
-			MsgTypeUrl: sdk.MsgTypeURL(&wasmtypes.MsgStoreAndMigrateContract{}),
-			Cost:       sdk.NewCoins(sdk.NewInt64Coin("musd", 100000)), // $100, same as MsgStoreCode.
-		},
+	var orphans []*feegrant.MsgRevokeAllowance
+	var selfGrants []sdk.AccAddress
+	var checkErr error
+	err := app.FeeGrantKeeper.IterateAllFeeAllowances(ctx, func(grant feegrant.Grant) bool {
+		granter, err := sdk.AccAddressFromBech32(grant.Granter)
+		if err != nil {
+			checkErr = fmt.Errorf("invalid granter %q (grantee %q): %w", grant.Granter, grant.Grantee, err)
+			return true
+		}
+		switch {
+		case grant.Granter == grant.Grantee:
+			selfGrants = append(selfGrants, granter)
+		case !app.AccountKeeper.HasAccount(ctx, granter):
+			orphans = append(orphans, &feegrant.MsgRevokeAllowance{Granter: grant.Granter, Grantee: grant.Grantee})
+		}
+		return false
+	})
+	if err == nil {
+		err = checkErr
+	}
+	if err != nil {
+		return fmt.Errorf("error iterating fee grants: %w", err)
 	}
 
-	for _, fee := range fees {
-		if err := fee.Validate(); err != nil {
-			return fmt.Errorf("invalid msg fee for %q: %w", fee.MsgTypeUrl, err)
-		}
-		if err := app.FlatFeesKeeper.SetMsgFee(ctx, fee); err != nil {
-			return fmt.Errorf("failed to set msg fee for %q: %w", fee.MsgTypeUrl, err)
+	if len(selfGrants) == 0 {
+		ctx.Logger().Info("No self fee grants found.")
+	} else {
+		ctx.Logger().Info(fmt.Sprintf("Found %d self fee grants. Deleting them now.", len(selfGrants)))
+		store := ctx.KVStore(app.GetKey(feegrant.StoreKey))
+		for _, addr := range selfGrants {
+			store.Delete(feegrant.FeeAllowanceKey(addr, addr))
 		}
 	}
 
-	ctx.Logger().Info("Done setting contract store-bundle flat fees.")
+	if len(orphans) == 0 {
+		ctx.Logger().Info("No orphaned fee grants found.")
+	} else {
+		ctx.Logger().Info(fmt.Sprintf("Found %d orphaned fee grants. Removing them now.", len(orphans)))
+		server := feegrantkeeper.NewMsgServerImpl(app.FeeGrantKeeper)
+		for _, msg := range orphans {
+			if _, err = server.RevokeAllowance(ctx, msg); err != nil {
+				return fmt.Errorf("could not revoke fee grant from %s to %s: %w", msg.Granter, msg.Grantee, err)
+			}
+		}
+	}
+
+	ctx.Logger().Info("Done removing orphaned fee grants.")
 	return nil
 }
 
-func updateConversionFactor(ctx sdk.Context, app *App) {
-	ctx.Logger().Info("Updating flatfees conversion factor.")
-	cf := flatfeestypes.ConversionFactor{
-		DefinitionAmount: sdk.NewInt64Coin("musd", 8),
-		ConvertedAmount:  sdk.NewInt64Coin("nhash", 1_000_000_000),
+// fixFeegrantRevokeList rebuilds the x/feegrant expiration queue from the existing allowances.
+// A bug in revokeAllowance deleted the wrong queue entry, leaving stale entries for revoked grants.
+func fixFeegrantRevokeList(ctx sdk.Context, app *App) {
+	ctx.Logger().Info("Fixing feegrant expiration queue.")
+	store := ctx.KVStore(app.GetKey(feegrant.StoreKey))
+
+	// Identify all the allowances that have an expiration.
+	type queueEntry struct {
+		grantKey []byte
+		exp      *time.Time
 	}
-	if err := app.FlatFeesKeeper.SetConversionFactor(ctx, cf); err != nil {
-		ctx.Logger().Error("Failed to update flatfees conversion factor.", "error", err, "cf", cf)
-		return
+	var entries []queueEntry
+	allowanceIter := storetypes.KVStorePrefixIterator(store, feegrant.FeeAllowanceKeyPrefix)
+	for ; allowanceIter.Valid(); allowanceIter.Next() {
+		var grant feegrant.Grant
+		if err := app.appCodec.Unmarshal(allowanceIter.Value(), &grant); err != nil {
+			ctx.Logger().Error("Could not unmarshal feegrant.", "key", allowanceIter.Key(), "error", err)
+			continue
+		}
+		allowance, err := grant.GetGrant()
+		if err != nil {
+			ctx.Logger().Error("Could not get feegrant allowance.", "granter", grant.Granter, "grantee", grant.Grantee, "error", err)
+			continue
+		}
+		exp, err := allowance.ExpiresAt()
+		if err != nil {
+			ctx.Logger().Error("Could not get feegrant expiration.", "granter", grant.Granter, "grantee", grant.Grantee, "error", err)
+			continue
+		}
+		if exp != nil {
+			// The queue entry uses the allowance key without its prefix byte.
+			grantKey := bytes.Clone(allowanceIter.Key()[len(feegrant.FeeAllowanceKeyPrefix):])
+			entries = append(entries, queueEntry{grantKey: grantKey, exp: exp})
+		}
 	}
-	ctx.Logger().Info("Done updating flatfees conversion factor.")
+	if err := allowanceIter.Close(); err != nil {
+		ctx.Logger().Error("Could not close feegrant allowance iterator.", "error", err)
+	}
+	ctx.Logger().Info(fmt.Sprintf("Found %d feegrants with an expiration.", len(entries)))
+
+	// Delete all existing queue entries.
+	var queueKeys [][]byte
+	queueIter := storetypes.KVStorePrefixIterator(store, feegrant.FeeAllowanceQueueKeyPrefix)
+	for ; queueIter.Valid(); queueIter.Next() {
+		queueKeys = append(queueKeys, bytes.Clone(queueIter.Key()))
+	}
+	if err := queueIter.Close(); err != nil {
+		ctx.Logger().Error("Could not close feegrant queue iterator.", "error", err)
+	}
+	for _, key := range queueKeys {
+		store.Delete(key)
+	}
+	ctx.Logger().Info(fmt.Sprintf("Deleted all (%d) existing feegrant expiration queue entries.", len(queueKeys)))
+
+	// Add the correct queue entry for each allowance with an expiration.
+	for _, entry := range entries {
+		store.Set(feegrant.FeeAllowancePrefixQueue(entry.exp, entry.grantKey), []byte{})
+	}
+
+	ctx.Logger().Info(fmt.Sprintf("Wrote %d feegrant expiration queue entries.", len(entries)))
+	ctx.Logger().Info("Done fixing feegrant expiration queue.")
 }
 
-// addFlatFeesOracleAddress adds the given address to the x/flatfees oracle address list.
-func addFlatFeesOracleAddress(ctx sdk.Context, app *App, address string) {
-	ctx.Logger().Info("Adding flatfees oracle address.", "address", address)
-	if err := app.FlatFeesKeeper.AddOracleAddress(ctx, address); err != nil {
-		ctx.Logger().Error("Could not add flatfees oracle address.", "address", address, "error", err)
-		return
+// deleteScopelessSessions will delete any sessions that don't have an existing scope.
+func deleteScopelessSessions(ctx sdk.Context, app *App) error {
+	ctx.Logger().Info("Deleting sessions without a scope.")
+	store := ctx.KVStore(app.GetKey(metadatatypes.StoreKey))
+
+	// Identify the sessions to delete.
+	var toDelete []metadatatypes.MetadataAddress
+	err := app.MetadataKeeper.IterateSessions(ctx, nil, func(session metadatatypes.Session) (stop bool) {
+		scopeID, err := session.SessionId.AsScopeAddress()
+		if err != nil {
+			ctx.Logger().Info("Could not get scope id from session id", "session id", session.SessionId.String())
+		}
+		if !store.Has(scopeID) {
+			toDelete = append(toDelete, session.SessionId)
+		}
+		return false
+	})
+	if err != nil {
+		return fmt.Errorf("error iterating sessions: %w", err)
 	}
-	ctx.Logger().Info("Done adding flatfees oracle address.", "address", address)
+
+	// And delete them.
+	if len(toDelete) == 0 {
+		ctx.Logger().Info("No sessions found without a scope.")
+	} else {
+		ctx.Logger().Info(fmt.Sprintf("Found %d sessions without a scope.", len(toDelete)))
+		for _, sessionID := range toDelete {
+			store.Delete(sessionID)
+			_ = ctx.EventManager().EmitTypedEvent(metadatatypes.NewEventSessionDeleted(sessionID))
+		}
+	}
+
+	ctx.Logger().Info("Done deleting sessions without a scope.")
+	return nil
 }

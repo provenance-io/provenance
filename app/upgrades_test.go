@@ -15,6 +15,8 @@ import (
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
+	"cosmossdk.io/x/feegrant"
 
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -26,6 +28,7 @@ import (
 
 	"github.com/provenance-io/provenance/internal"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
+	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
 type UpgradeTestSuite struct {
@@ -1033,61 +1036,202 @@ var (
 	LogMsgConvertFinishedVestingAccountsToBase = "INF Converting completed vesting accounts into base accounts. module=baseapp"
 )
 
-func (s *UpgradeTestSuite) TestGeraniumRC1() {
+func (s *UpgradeTestSuite) TestHibiscusRC1() {
 	expInLog := []string{
 		LogMsgRunModuleMigrations,
 		LogMsgPruneIBCExpiredConsensusStates,
 		LogMsgRemoveInactiveValidatorDelegations,
 		LogMsgConvertFinishedVestingAccountsToBase,
-		"INF Setting MsgStoreAndInstantiateContract and MsgStoreAndMigrateContract flat fees. module=baseapp",
-		"INF Done setting contract store-bundle flat fees. module=baseapp",
-		"INF Updating flatfees conversion factor. module=baseapp",
+		"INF Removing orphaned fee grants. module=baseapp",
+		"INF Fixing feegrant expiration queue. module=baseapp",
+		"INF Deleting sessions without a scope. module=baseapp",
 	}
-	s.AssertUpgradeHandlerLogs("geranium-rc1", expInLog, nil)
+	s.AssertUpgradeHandlerLogs("hibiscus-rc1", expInLog, nil)
 }
 
-func (s *UpgradeTestSuite) TestGeranium() {
+func (s *UpgradeTestSuite) TestHibiscus() {
 	expInLog := []string{
 		LogMsgRunModuleMigrations,
 		LogMsgPruneIBCExpiredConsensusStates,
 		LogMsgRemoveInactiveValidatorDelegations,
 		LogMsgConvertFinishedVestingAccountsToBase,
-		"INF Setting MsgStoreAndInstantiateContract and MsgStoreAndMigrateContract flat fees. module=baseapp",
-		"INF Done setting contract store-bundle flat fees. module=baseapp",
-		"INF Updating flatfees conversion factor. module=baseapp",
-		"INF Adding flatfees oracle address. address=pb1v5cdk7pt6l7f2lete654kvkk3qhzq0nsk35dw0 module=baseapp",
+		"INF Removing orphaned fee grants. module=baseapp",
+		"INF Fixing feegrant expiration queue. module=baseapp",
+		"INF Deleting sessions without a scope. module=baseapp",
 	}
-	s.AssertUpgradeHandlerLogs("geranium", expInLog, nil)
+	s.AssertUpgradeHandlerLogs("hibiscus", expInLog, nil)
 }
 
-func (s *UpgradeTestSuite) TestAddFlatFeesOracleAddress() {
-	addr := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address()).String()
-
-	runner := func(address string) func() {
-		return func() { addFlatFeesOracleAddress(s.ctx, s.app, address) }
+func (s *UpgradeTestSuite) TestRemoveOrphanedFeeGrants() {
+	expiration := s.ctx.BlockTime().Add(24 * time.Hour)
+	newAllowance := func(exp *time.Time) *feegrant.BasicAllowance {
+		return &feegrant.BasicAllowance{SpendLimit: sdk.NewCoins(sdk.NewInt64Coin("stake", 10)), Expiration: exp}
+	}
+	grantees := []sdk.AccAddress{
+		sdk.AccAddress("grantee_0___________"),
+		sdk.AccAddress("grantee_1___________"),
+		sdk.AccAddress("grantee_2___________"),
 	}
 
-	s.Run("new address", func() {
-		expInLog := []string{
-			fmt.Sprintf("INF Adding flatfees oracle address. address=%s module=baseapp", addr),
-			fmt.Sprintf("INF Done adding flatfees oracle address. address=%s module=baseapp", addr),
+	// A normal granter with an account. Its grants should be kept.
+	existingGranter := s.CreateAndFundAccount(sdk.NewInt64Coin("stake", 1000))
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, existingGranter, grantees[0], newAllowance(nil)), "GrantAllowance existing->0")
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, existingGranter, grantees[1], newAllowance(&expiration)), "GrantAllowance existing->1")
+
+	// A marker that issued fee grants, then got removed without revoking them (the old behavior).
+	marker := markertypes.NewEmptyMarkerAccount("orphancoin", existingGranter.String(), []markertypes.AccessGrant{
+		*markertypes.NewAccessGrant(existingGranter, []markertypes.Access{markertypes.Access_Admin}),
+	})
+	s.Require().NoError(marker.SetSupply(sdk.NewInt64Coin(marker.Denom, 1)), "SetSupply")
+	s.Require().NoError(s.app.MarkerKeeper.AddMarkerAccount(s.ctx, marker), "AddMarkerAccount")
+	markerAddr := marker.GetAddress()
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, grantees[0], newAllowance(nil)), "GrantAllowance marker->0")
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, grantees[2], newAllowance(&expiration)), "GrantAllowance marker->2")
+	// The marker's GrantAllowance endpoint used to allow a marker to grant an allowance to itself.
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, markerAddr, markerAddr, newAllowance(nil)), "GrantAllowance marker->marker")
+	s.app.MarkerKeeper.RemoveMarker(s.ctx, marker)
+	s.Require().False(s.app.AccountKeeper.HasAccount(s.ctx, markerAddr), "HasAccount(marker) after RemoveMarker")
+
+	// A marker that still exists, but has a self-grant (with an expiration).
+	liveMarker := markertypes.NewEmptyMarkerAccount("livecoin", existingGranter.String(), []markertypes.AccessGrant{
+		*markertypes.NewAccessGrant(existingGranter, []markertypes.Access{markertypes.Access_Admin}),
+	})
+	s.Require().NoError(liveMarker.SetSupply(sdk.NewInt64Coin(liveMarker.Denom, 1)), "SetSupply live")
+	s.Require().NoError(s.app.MarkerKeeper.AddMarkerAccount(s.ctx, liveMarker), "AddMarkerAccount live")
+	liveMarkerAddr := liveMarker.GetAddress()
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, liveMarkerAddr, liveMarkerAddr, newAllowance(&expiration)), "GrantAllowance live->live")
+
+	// A granter that never had an account.
+	noAcctGranter := sdk.AccAddress("no_account_granter__")
+	s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, noAcctGranter, grantees[1], newAllowance(nil)), "GrantAllowance noAcct->1")
+
+	type grantKey struct{ granter, grantee string }
+	getAllGrantsIn := func(ctx sdk.Context) []grantKey {
+		var rv []grantKey
+		err := s.app.FeeGrantKeeper.IterateAllFeeAllowances(ctx, func(grant feegrant.Grant) bool {
+			rv = append(rv, grantKey{granter: grant.Granter, grantee: grant.Grantee})
+			return false
+		})
+		s.Require().NoError(err, "IterateAllFeeAllowances")
+		return rv
+	}
+	getAllGrants := func() []grantKey {
+		return getAllGrantsIn(s.ctx)
+	}
+	keep := []grantKey{
+		{granter: existingGranter.String(), grantee: grantees[0].String()},
+		{granter: existingGranter.String(), grantee: grantees[1].String()},
+	}
+	remove := []grantKey{
+		{granter: markerAddr.String(), grantee: grantees[0].String()},
+		{granter: markerAddr.String(), grantee: grantees[2].String()},
+		{granter: markerAddr.String(), grantee: markerAddr.String()},
+		{granter: liveMarkerAddr.String(), grantee: liveMarkerAddr.String()},
+		{granter: noAcctGranter.String(), grantee: grantees[1].String()},
+	}
+	s.Require().ElementsMatch(append(slices.Clone(keep), remove...), getAllGrants(), "fee grants before removeOrphanedFeeGrants")
+
+	expInLog := []string{
+		"INF Removing orphaned fee grants. module=baseapp",
+		"INF Found 2 self fee grants. Deleting them now. module=baseapp",
+		"INF Found 3 orphaned fee grants. Removing them now. module=baseapp",
+		"INF Done removing orphaned fee grants. module=baseapp",
+	}
+	var err error
+	runner := func() {
+		err = removeOrphanedFeeGrants(s.ctx, s.app)
+	}
+	s.ExecuteAndAssertLogs(runner, expInLog, nil, true, "removeOrphanedFeeGrants")
+	s.Require().NoError(err, "removeOrphanedFeeGrants")
+	s.Assert().ElementsMatch(keep, getAllGrants(), "fee grants after removeOrphanedFeeGrants")
+
+	// Pruning after the expiration should still work and only remove the kept grant that expires.
+	// Do it in a cache context so it doesn't affect the rest of this test.
+	pruneCtx, _ := s.ctx.WithBlockTime(expiration.Add(time.Hour)).CacheContext()
+	s.Require().NoError(s.app.FeeGrantKeeper.RemoveExpiredAllowances(pruneCtx, 100), "RemoveExpiredAllowances")
+	s.Assert().ElementsMatch(keep[:1], getAllGrantsIn(pruneCtx), "fee grants after pruning expired ones")
+
+	// Running it again should find nothing.
+	expInLog = []string{
+		"INF Removing orphaned fee grants. module=baseapp",
+		"INF No self fee grants found. module=baseapp",
+		"INF No orphaned fee grants found. module=baseapp",
+		"INF Done removing orphaned fee grants. module=baseapp",
+	}
+	s.ExecuteAndAssertLogs(runner, expInLog, nil, true, "removeOrphanedFeeGrants second time")
+	s.Require().NoError(err, "removeOrphanedFeeGrants second time")
+	s.Assert().ElementsMatch(keep, getAllGrants(), "fee grants after second removeOrphanedFeeGrants")
+}
+
+func (s *UpgradeTestSuite) TestFixFeegrantRevokeList() {
+	newAddr := func() sdk.AccAddress { return sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address()) }
+	addr1, addr2, addr3 := newAddr(), newAddr(), newAddr()
+	exp1 := s.startTime.Add(24 * time.Hour).UTC()
+	exp2 := s.startTime.Add(48 * time.Hour).UTC()
+	exp3 := s.startTime.Add(72 * time.Hour).UTC()
+
+	store := s.ctx.KVStore(s.app.GetKey(feegrant.StoreKey))
+	queueKey := func(granter, grantee sdk.AccAddress, exp time.Time) []byte {
+		return feegrant.FeeAllowancePrefixQueue(&exp, feegrant.FeeAllowanceKey(granter, grantee)[1:])
+	}
+	getQueueKeys := func() [][]byte {
+		var rv [][]byte
+		iter := storetypes.KVStorePrefixIterator(store, feegrant.FeeAllowanceQueueKeyPrefix)
+		defer iter.Close()
+		for ; iter.Valid(); iter.Next() {
+			rv = append(rv, bytes.Clone(iter.Key()))
 		}
-		s.ExecuteAndAssertLogs(runner(addr), expInLog, nil, true, "addFlatFeesOracleAddress(%q)", addr)
-		s.Assert().True(s.app.FlatFeesKeeper.IsOracleAddress(s.ctx, addr), "IsOracleAddress(%q)", addr)
-	})
+		return rv
+	}
 
-	s.Run("address already present", func() {
-		expNotInLog := []string{"Done adding flatfees oracle address."}
-		logOutput, _ := s.ExecuteAndAssertLogs(runner(addr), nil, expNotInLog, true, "addFlatFeesOracleAddress(%q) again", addr)
-		s.Assert().Contains(logOutput, "ERR Could not add flatfees oracle address.", "log output")
-		s.Assert().True(s.app.FlatFeesKeeper.IsOracleAddress(s.ctx, addr), "IsOracleAddress(%q) after duplicate", addr)
-	})
+	periodic := &feegrant.PeriodicAllowance{
+		Basic:            feegrant.BasicAllowance{Expiration: &exp2},
+		Period:           time.Hour,
+		PeriodSpendLimit: sdk.NewCoins(sdk.NewInt64Coin("nhash", 100)),
+		PeriodCanSpend:   sdk.NewCoins(sdk.NewInt64Coin("nhash", 100)),
+	}
+	allowedMsg, err := feegrant.NewAllowedMsgAllowance(periodic, []string{"/cosmos.bank.v1beta1.MsgSend"})
+	s.Require().NoError(err, "NewAllowedMsgAllowance")
 
-	s.Run("invalid address", func() {
-		bad := "not-a-bech32-address"
-		expNotInLog := []string{"Done adding flatfees oracle address."}
-		logOutput, _ := s.ExecuteAndAssertLogs(runner(bad), nil, expNotInLog, true, "addFlatFeesOracleAddress(%q)", bad)
-		s.Assert().Contains(logOutput, "ERR Could not add flatfees oracle address.", "log output")
-		s.Assert().False(s.app.FlatFeesKeeper.IsOracleAddress(s.ctx, bad), "IsOracleAddress(%q)", bad)
-	})
+	grants := []struct {
+		granter   sdk.AccAddress
+		grantee   sdk.AccAddress
+		allowance feegrant.FeeAllowanceI
+	}{
+		{granter: addr1, grantee: addr2, allowance: &feegrant.BasicAllowance{Expiration: &exp1}},
+		{granter: addr1, grantee: addr3, allowance: allowedMsg},
+		{granter: addr2, grantee: addr3, allowance: &feegrant.BasicAllowance{}},
+	}
+	for i, g := range grants {
+		s.Require().NoError(s.app.FeeGrantKeeper.GrantAllowance(s.ctx, g.granter, g.grantee, g.allowance), "[%d]: GrantAllowance", i)
+	}
+
+	// Simulate the bug's effects: a stale entry left behind for a revoked grant,
+	// and a missing entry for an existing grant (deleted by someone else's revoke).
+	staleKey := queueKey(addr3, addr1, exp3)
+	store.Set(staleKey, []byte{})
+	store.Delete(queueKey(addr1, addr2, exp1))
+	s.Require().Contains(getQueueKeys(), staleKey, "queue keys before fix")
+
+	expQueueKeys := [][]byte{queueKey(addr1, addr2, exp1), queueKey(addr1, addr3, exp2)}
+	slices.SortFunc(expQueueKeys, bytes.Compare)
+
+	expInLog := []string{
+		"INF Fixing feegrant expiration queue. module=baseapp",
+		"INF Found 2 feegrants with an expiration. module=baseapp",
+		"INF Deleted all (2) existing feegrant expiration queue entries. module=baseapp",
+		"INF Wrote 2 feegrant expiration queue entries. module=baseapp",
+		"INF Done fixing feegrant expiration queue. module=baseapp",
+	}
+	s.ExecuteAndAssertLogs(func() { fixFeegrantRevokeList(s.ctx, s.app) }, expInLog, nil, true, "fixFeegrantRevokeList")
+
+	s.Assert().Equal(expQueueKeys, getQueueKeys(), "queue keys after fix")
+
+	// Make sure the allowances themselves weren't changed.
+	for i, g := range grants {
+		actual, err := s.app.FeeGrantKeeper.GetAllowance(s.ctx, g.granter, g.grantee)
+		if s.Assert().NoError(err, "[%d]: GetAllowance", i) {
+			s.Assert().Equal(g.allowance, actual, "[%d]: GetAllowance", i)
+		}
+	}
 }

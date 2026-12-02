@@ -10,6 +10,7 @@ import (
 
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	"github.com/provenance-io/provenance/x/marker/types"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
 var _ banktypes.SendRestrictionFn = Keeper{}.SendRestrictionFn
@@ -19,14 +20,16 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 	// In some cases, it might not be possible to add a bypass to the context.
 	// If it's from either the Marker or IBC Transfer module accounts, assume proper validation has been done elsewhere.
 	if types.HasBypass(ctx) || fromAddr.Equals(k.markerModuleAddr) || fromAddr.Equals(k.ibcTransferModuleAddr) {
-		// But still don't let restricted denoms get sent to the fee collector.
+		// But still don't let restricted denoms or nfts get sent to the fee collector.
 		if toAddr.Equals(k.feeCollectorAddr) {
 			for _, coin := range amt {
-				markerAddr := types.MustGetMarkerAddress(coin.Denom)
-				marker, err := k.GetMarker(ctx, markerAddr)
-				if err != nil {
-					return nil, err
+				if coin.Denom == k.feeDenom {
+					continue
 				}
+				if metadatatypes.IsMetadataDenom(coin.Denom) {
+					return nil, fmt.Errorf("cannot send nft %s to the fee collector account", coin.Denom)
+				}
+				marker := k.GetMarkerByDenomOrNil(ctx, coin.Denom)
 				if marker != nil && marker.GetMarkerType() == types.MarkerType_RestrictedCoin {
 					return nil, fmt.Errorf("cannot send restricted denom %s to the fee collector", coin.Denom)
 				}
@@ -37,7 +40,7 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's coming from a marker, make sure the withdraw is allowed.
 	admins := types.GetTransferAgents(ctx)
-	if fromMarker, _ := k.GetMarker(ctx, fromAddr); fromMarker != nil {
+	if fromMarker := k.GetMarkerOrNil(ctx, fromAddr); fromMarker != nil {
 		// The only ways to legitimately send from a marker account is to have a transfer agent with
 		// withdraw permissions, or through a feegrant. The only way to have a feegrant from
 		// a marker account is if an admin creates one using the marker module's GrantAllowance endpoint.
@@ -45,14 +48,18 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 		// We also assume that other stuff is handling the actual checking and use of that feegrant,
 		// so we don't need to worry about its details in here, and that HasFeeGrantInUse is only ever
 		// true when collecting fees.
-		if !internalsdk.HasFeeGrantInUse(ctx) {
+		feeGrantInUse := internalsdk.HasFeeGrantInUse(ctx)
+		if feeGrantInUse && k.isVaultPrincipalMarker(ctx, fromMarker) {
+			return nil, fmt.Errorf("cannot pay fees from vault principal marker account %s (%s)",
+				fromAddr.String(), fromMarker.GetDenom())
+		}
+		if !feeGrantInUse {
 			if len(admins) == 0 {
 				return nil, fmt.Errorf("cannot withdraw from marker account %s (%s)",
 					fromAddr.String(), fromMarker.GetDenom())
 			}
-
 			// Need at least one admin that can make withdrawals.
-			if err := types.ValidateAtLeastOneAddrHasAccess(fromMarker, admins, types.Access_Withdraw); err != nil {
+			if err := k.ValidateAtLeastOneHasAccess(ctx, fromAddr, admins, types.Access_Withdraw); err != nil {
 				return nil, err
 			}
 		}
@@ -70,14 +77,14 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 
 	// If it's going to a restricted marker, or one that opts in via require_deposit_access, either an admin
 	// (if there is one) or fromAddr (if there isn't an admin) must have deposit access on that marker.
-	toMarker, _ := k.GetMarker(ctx, toAddr)
+	toMarker := k.GetMarkerOrNil(ctx, toAddr)
 	if toMarker != nil && (toMarker.GetMarkerType() == types.MarkerType_RestrictedCoin || toMarker.RequiresDepositAccess()) {
 		if len(admins) > 0 {
-			if err := types.ValidateAtLeastOneAddrHasAccess(toMarker, admins, types.Access_Deposit); err != nil {
+			if err := k.ValidateAtLeastOneHasAccess(ctx, toAddr, admins, types.Access_Deposit); err != nil {
 				return nil, err
 			}
 		} else {
-			if err := toMarker.ValidateAddressHasAccess(fromAddr, types.Access_Deposit); err != nil {
+			if err := k.ValidateHasAccess(ctx, toAddr, fromAddr, types.Access_Deposit); err != nil {
 				return nil, err
 			}
 		}
@@ -96,10 +103,26 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 // validateSendDenom makes sure a send of the given denom is allowed for the given addresses.
 // This is NOT the validation that is needed for the marker Transfer endpoint.
 func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddress, admins []sdk.AccAddress, denom string, toMarker types.MarkerAccountI) error {
-	markerAddr := types.MustGetMarkerAddress(denom)
-	marker, err := k.GetMarker(ctx, markerAddr)
-	if err != nil {
-		return err
+	// If it's the fee denom, assume that it's active and not restricted, and skip reading the marker from state.
+	if denom == k.feeDenom {
+		return nil
+	}
+
+	// If it's a metadata denom (e.g. "nft/<scope id>"), we need to make sure it's not getting sent to the fee collector.
+	// Elsewise, there can't be a marker for it, so there's nothing left to check in here.
+	// This exists here instead of its own metadata send restriction function because 1) Such a fn doesn't exist yet,
+	// 2) We need to do most of the checks in here already anyway, and 3) It's less computational work this way.
+	if metadatatypes.IsMetadataDenom(denom) {
+		if toAddr.Equals(k.feeCollectorAddr) {
+			return fmt.Errorf("cannot send nft %s to the fee collector", denom)
+		}
+		return nil
+	}
+
+	var marker types.MarkerAccountI
+	markerAddr, err := types.MarkerAddress(denom)
+	if err == nil {
+		marker = k.GetMarkerOrNil(ctx, markerAddr)
 	}
 
 	// If there's a marker, it must be active.
@@ -118,7 +141,7 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 	}
 
 	// If there's an admin that has transfer access, it's not a normal bank send and there's nothing more to do here.
-	if len(admins) > 0 && types.AtLeastOneAddrHasAccess(marker, admins, types.Access_Transfer) {
+	if len(admins) > 0 && k.AtLeastOneHasAccess(ctx, markerAddr, admins, types.Access_Transfer) {
 		return nil
 	}
 
@@ -131,7 +154,7 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 	}
 
 	// If the fromAddr has transfer access, there's nothing left to check.
-	if marker.AddressHasAccess(fromAddr, types.Access_Transfer) {
+	if k.HasAccess(ctx, markerAddr, fromAddr, types.Access_Transfer) {
 		return nil
 	}
 
@@ -142,7 +165,7 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 	if toMarker != nil {
 		if len(admins) == 0 {
 			return fmt.Errorf("%s does not have %s on %s marker (%s)",
-				fromAddr, types.Access_Transfer, denom, marker.GetAddress())
+				fromAddr, types.Access_Transfer, denom, markerAddr)
 		}
 		addrs := make([]string, 1+len(admins))
 		addrs[0] = fromAddr.String()
@@ -150,7 +173,7 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 			addrs[i+1] = admin.String()
 		}
 		return fmt.Errorf("none of %q have %s on %s marker (%s)",
-			addrs, types.Access_Transfer, denom, marker.GetAddress())
+			addrs, types.Access_Transfer, denom, markerAddr)
 	}
 
 	// If there aren't any required attributes, transfer permission is required unless coming from a bypass account.

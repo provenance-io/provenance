@@ -122,7 +122,14 @@ func validateAddresses(addrs []string) error {
 	if len(addrs) == 0 {
 		errs = append(errs, fmt.Errorf("addresses cannot be empty"))
 	}
-	for _, address := range addrs {
+	seen := make(map[string]bool, len(addrs))
+	for i, address := range addrs {
+		k := strings.ToLower(address)
+		if seen[k] {
+			errs = append(errs, fmt.Errorf("duplicate address[%d]: %q", i, address))
+			continue
+		}
+		seen[k] = true
 		if _, err := sdk.AccAddressFromBech32(address); err != nil {
 			errs = append(errs, err)
 		}

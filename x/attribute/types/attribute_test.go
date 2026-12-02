@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/suite"
@@ -17,191 +18,198 @@ func TestAttributeTestSuite(t *testing.T) {
 func (s *AttributeTestSuite) TestAttributeValidateBasic() {
 	cases := map[string]struct {
 		attribute Attribute
-		expectErr bool
 		errValue  string
 	}{
 		"should fail to validate basic attribute empty name": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "",
 				Value:         []byte("string value"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_String,
 			},
-			true,
-			"invalid name: empty",
+			errValue: "invalid name: empty",
 		},
 		"should fail to validate basic attribute value is nil": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "value",
 				Value:         nil,
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_String,
 			},
-			true,
-			"invalid value: nil",
+			errValue: "invalid value: nil",
 		},
 		"should fail to validate basic attribute invalid address": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "name",
 				Value:         []byte("string value"),
 				Address:       "not an address",
 				AttributeType: AttributeType_String,
 			},
-			true,
-			"invalid attribute address: must be either an account address or scope metadata address: \"not an address\"",
+			errValue: "invalid attribute address: must be either an account address or scope metadata address: \"not an address\"",
 		},
 		"should fail to validate basic attribute invalid type": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "type",
 				Value:         []byte("string value"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: -100,
 			},
-			true,
-			"invalid attribute type",
+			errValue: "invalid attribute type",
 		},
 		"should fail to validate basic attribute invalid type unspecified": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "type",
 				Value:         []byte("string value"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Unspecified,
 			},
-			true,
-			"invalid attribute type",
+			errValue: "invalid attribute type",
 		},
 		"should fail to validate basic attribute invalid value for type uuid": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "uuid",
 				Value:         []byte("string value"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_UUID,
 			},
-			true,
-			"invalid attribute value for assigned type: ATTRIBUTE_TYPE_UUID",
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_UUID",
 		},
 		"should succeed to validate basic attribute for type uuid": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "uuid",
 				Value:         []byte("91978ba2-5f35-459a-86a7-feca1b0512e0"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_UUID,
 			},
-			false,
-			"",
 		},
 		"should fail to validate basic attribute invalid value for type json": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "json",
 				Value:         []byte("{"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_JSON,
 			},
-			true,
-			"invalid attribute value for assigned type: ATTRIBUTE_TYPE_JSON",
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_JSON",
 		},
 		"should succeed to validate basic attribute for type json": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "json",
 				Value:         []byte("{}"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_JSON,
 			},
-			false,
-			"",
 		},
 		"should fail to validate basic attribute invalid value for type uri": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "uri",
 				Value:         []byte("not uri"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Uri,
 			},
-			true,
-			"invalid attribute value for assigned type: ATTRIBUTE_TYPE_URI",
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_URI",
 		},
 		"should succeed to validate basic attribute for type uri": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "uri",
 				Value:         []byte("ftp://www.this-is-uri.com"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Uri,
 			},
-			false,
-			"",
 		},
 		"should fail to validate basic attribute invalid value for type int": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "int",
 				Value:         []byte("not an int"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Int,
 			},
-			true,
-			"invalid attribute value for assigned type: ATTRIBUTE_TYPE_INT",
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_INT",
+		},
+		"should fail to validate basic attribute type int too long": {
+			attribute: Attribute{
+				Name:          "int",
+				Value:         []byte(strings.Repeat("1", maxNumberLen+1)),
+				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
+				AttributeType: AttributeType_Int,
+			},
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_INT",
 		},
 		"should succeed to validate basic attribute for type int": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "int",
 				Value:         []byte("406"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Int,
 			},
-			false,
-			"",
+		},
+		"should succeed to validate basic attribute for type int with max length": {
+			attribute: Attribute{
+				Name:          "int",
+				Value:         []byte(strings.Repeat("3", maxNumberLen)),
+				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
+				AttributeType: AttributeType_Int,
+			},
 		},
 		"should fail to validate basic attribute invalid value for type float": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "float",
 				Value:         []byte("not a float"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Float,
 			},
-			true,
-			"invalid attribute value for assigned type: ATTRIBUTE_TYPE_FLOAT",
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_FLOAT",
+		},
+		"should fail to validate basic attribute type float too long": {
+			attribute: Attribute{
+				Name:          "float",
+				Value:         []byte("12." + strings.Repeat("1", maxNumberLen-2)),
+				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
+				AttributeType: AttributeType_Float,
+			},
+			errValue: "invalid attribute value for assigned type: ATTRIBUTE_TYPE_FLOAT",
 		},
 		"should succeed to validate basic attribute for type float": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "float",
 				Value:         []byte("3.14"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Float,
 			},
-			false,
-			"",
+		},
+		"should succeed to validate basic attribute for type float with max length": {
+			attribute: Attribute{
+				Name:          "float",
+				Value:         []byte("12." + strings.Repeat("1", maxNumberLen-3)),
+				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
+				AttributeType: AttributeType_Float,
+			},
 		},
 		"should succeed to validate basic attribute for type proto": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "proto",
 				Value:         []byte("Treat proto as just a special tag for bytes"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Proto,
 			},
-			false,
-			"",
 		},
 		"should succeed to validate basic attribute for type bytes": {
-			Attribute{
+			attribute: Attribute{
 				Name:          "bytes",
 				Value:         []byte("there will be bytes"),
 				Address:       "cosmos1v57fx2l2rt6ehujuu99u2fw05779m5e2ux4z2h",
 				AttributeType: AttributeType_Bytes,
 			},
-			false,
-			"",
 		},
 	}
 
 	for n, tc := range cases {
 		s.Run(n, func() {
 			err := tc.attribute.ValidateBasic()
-			if tc.expectErr {
-				s.Error(err)
-				s.Equal(err.Error(), tc.errValue)
+			if len(tc.errValue) > 0 {
+				s.Require().EqualError(err, tc.errValue, "attribute.ValidateBasic()")
 			} else {
-				s.NoError(err)
+				s.Require().NoError(err, "attribute.ValidateBasic()")
 			}
-
 		})
 	}
 }

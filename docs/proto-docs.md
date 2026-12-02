@@ -327,40 +327,6 @@
     - [GenesisState](#provenance-ledger-v1-GenesisState)
     - [GenesisStoredSettlementInstructions](#provenance-ledger-v1-GenesisStoredSettlementInstructions)
   
-- [provenance/trigger/v1/tx.proto](#provenance_trigger_v1_tx-proto)
-    - [MsgCreateTriggerRequest](#provenance-trigger-v1-MsgCreateTriggerRequest)
-    - [MsgCreateTriggerResponse](#provenance-trigger-v1-MsgCreateTriggerResponse)
-    - [MsgDestroyTriggerRequest](#provenance-trigger-v1-MsgDestroyTriggerRequest)
-    - [MsgDestroyTriggerResponse](#provenance-trigger-v1-MsgDestroyTriggerResponse)
-  
-    - [Msg](#provenance-trigger-v1-Msg)
-  
-- [provenance/trigger/v1/query.proto](#provenance_trigger_v1_query-proto)
-    - [QueryTriggerByIDRequest](#provenance-trigger-v1-QueryTriggerByIDRequest)
-    - [QueryTriggerByIDResponse](#provenance-trigger-v1-QueryTriggerByIDResponse)
-    - [QueryTriggersRequest](#provenance-trigger-v1-QueryTriggersRequest)
-    - [QueryTriggersResponse](#provenance-trigger-v1-QueryTriggersResponse)
-  
-    - [Query](#provenance-trigger-v1-Query)
-  
-- [provenance/trigger/v1/event.proto](#provenance_trigger_v1_event-proto)
-    - [EventTriggerCreated](#provenance-trigger-v1-EventTriggerCreated)
-    - [EventTriggerDestroyed](#provenance-trigger-v1-EventTriggerDestroyed)
-    - [EventTriggerDetected](#provenance-trigger-v1-EventTriggerDetected)
-    - [EventTriggerExecuted](#provenance-trigger-v1-EventTriggerExecuted)
-  
-- [provenance/trigger/v1/genesis.proto](#provenance_trigger_v1_genesis-proto)
-    - [GasLimit](#provenance-trigger-v1-GasLimit)
-    - [GenesisState](#provenance-trigger-v1-GenesisState)
-  
-- [provenance/trigger/v1/trigger.proto](#provenance_trigger_v1_trigger-proto)
-    - [Attribute](#provenance-trigger-v1-Attribute)
-    - [BlockHeightEvent](#provenance-trigger-v1-BlockHeightEvent)
-    - [BlockTimeEvent](#provenance-trigger-v1-BlockTimeEvent)
-    - [QueuedTrigger](#provenance-trigger-v1-QueuedTrigger)
-    - [TransactionEvent](#provenance-trigger-v1-TransactionEvent)
-    - [Trigger](#provenance-trigger-v1-Trigger)
-  
 - [provenance/attribute/v1/tx.proto](#provenance_attribute_v1_tx-proto)
     - [MsgAddAttributeRequest](#provenance-attribute-v1-MsgAddAttributeRequest)
     - [MsgAddAttributeResponse](#provenance-attribute-v1-MsgAddAttributeResponse)
@@ -739,6 +705,7 @@
   
 - [provenance/marker/v1/accessgrant.proto](#provenance_marker_v1_accessgrant-proto)
     - [AccessGrant](#provenance-marker-v1-AccessGrant)
+    - [MarkerPermissions](#provenance-marker-v1-MarkerPermissions)
   
     - [Access](#provenance-marker-v1-Access)
   
@@ -1714,7 +1681,7 @@ MsgFillAsksRequest is a request message for the FillAsks endpoint.
 | `buyer` | [string](#string) |  | buyer is the address of the account attempting to buy some assets. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market with the asks to fill. All ask orders being filled must be in this market. |
 | `total_price` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | total_price is the total amount being spent on some assets. It must be the sum of all ask order prices. |
-| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ids of the ask orders that you are trying to fill. All ids must be for ask orders, and must be in the same market as the market_id. |
+| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ids of the ask orders that you are trying to fill (up to 250). All ids must be for ask orders, and must be in the same market as the market_id. |
 | `buyer_settlement_fees` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) | repeated | buyer_settlement_fees are the fees (both flat and proportional) that the buyer will pay (in addition to the price) for this settlement. |
 | `bid_order_creation_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | bid_order_creation_fee is the fee that is being paid to create this order (which is immediately then settled). |
 
@@ -1744,7 +1711,7 @@ MsgFillBidsRequest is a request message for the FillBids endpoint.
 | `seller` | [string](#string) |  | seller is the address of the account with the assets to sell. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market with the bids to fill. All bid orders being filled must be in this market. |
 | `total_assets` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) | repeated | total_assets are the things that the seller wishes to sell. It must be the sum of all bid order assets. |
-| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the ids of the bid orders that you are trying to fill. All ids must be for bid orders, and must be in the same market as the market_id. |
+| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the ids of the bid orders that you are trying to fill (up to 250). All ids must be for bid orders, and must be in the same market as the market_id. |
 | `seller_settlement_flat_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | seller_settlement_flat_fee is the flat fee for sellers that will be charged for this settlement. |
 | `ask_order_creation_fee` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) |  | ask_order_creation_fee is the fee that is being paid to create this order (which is immediately then settled). |
 
@@ -1926,9 +1893,9 @@ MsgMarketManagePermissionsRequest is a request message for the MarketManagePermi
 | ----- | ---- | ----- | ----------- |
 | `admin` | [string](#string) |  | admin is the account with "permissions" permission requesting this change. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market to manage permissions for. |
-| `revoke_all` | [string](#string) | repeated | revoke_all are addresses that should have all their permissions revoked. |
-| `to_revoke` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_revoke are the specific permissions to remove for addresses. |
-| `to_grant` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_grant are the permissions to grant to addresses. |
+| `revoke_all` | [string](#string) | repeated | revoke_all are addresses that should have all their permissions revoked (100 entries max). |
+| `to_revoke` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_revoke are the specific permissions to remove for addresses (100 entries max). |
+| `to_grant` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | to_grant are the permissions to grant to addresses (100 entries max). |
 
 
 
@@ -1955,11 +1922,11 @@ MsgMarketManageReqAttrsRequest is a request message for the MarketManageReqAttrs
 | ----- | ---- | ----- | ----------- |
 | `admin` | [string](#string) |  | admin is the account with "attributes" permission requesting this change. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market to update required attributes for. |
-| `create_ask_to_add` | [string](#string) | repeated | create_ask_to_add are the attributes that should now also be required to create an ask order. |
+| `create_ask_to_add` | [string](#string) | repeated | create_ask_to_add are the attributes that should now also be required to create an ask order. Markets are limited to 25 create-ask required attributes. |
 | `create_ask_to_remove` | [string](#string) | repeated | create_ask_to_remove are the attributes that should no longer be required to create an ask order. |
-| `create_bid_to_add` | [string](#string) | repeated | create_bid_to_add are the attributes that should now also be required to create a bid order. |
+| `create_bid_to_add` | [string](#string) | repeated | create_bid_to_add are the attributes that should now also be required to create a bid order. Markets are limited to 25 create-bid required attributes. |
 | `create_bid_to_remove` | [string](#string) | repeated | create_bid_to_remove are the attributes that should no longer be required to create a bid order. |
-| `create_commitment_to_add` | [string](#string) | repeated | create_commitment_to_add are the attributes that should now also be required to create a commitment. |
+| `create_commitment_to_add` | [string](#string) | repeated | create_commitment_to_add are the attributes that should now also be required to create a commitment. Markets are limited to 25 create-commitment required attributes. |
 | `create_commitment_to_remove` | [string](#string) | repeated | create_commitment_to_remove are the attributes that should no longer be required to create a commitment. |
 
 
@@ -2043,8 +2010,8 @@ MsgMarketSettleRequest is a request message for the MarketSettle endpoint.
 | ----- | ---- | ----- | ----------- |
 | `admin` | [string](#string) |  | admin is the account with "settle" permission requesting this settlement. |
 | `market_id` | [uint32](#uint32) |  | market_id is the numerical identifier of the market requesting this settlement. |
-| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ask orders being filled. |
-| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the bid orders being filled. |
+| `ask_order_ids` | [uint64](#uint64) | repeated | ask_order_ids are the ask orders being filled (250 max). |
+| `bid_order_ids` | [uint64](#uint64) | repeated | bid_order_ids are the bid orders being filled (250 max). |
 | `expect_partial` | [bool](#bool) |  | expect_partial is whether to expect an order to only be partially filled. Set to true to indicate that either the last ask order, or last bid order will be partially filled by this settlement. Set to false to indicate that all provided orders will be filled in full during this settlement. |
 
 
@@ -2993,13 +2960,13 @@ Market contains all information about a market.
 | `accepting_orders` | [bool](#bool) |  | accepting_orders is whether this market is allowing orders to be created for it. |
 | `allow_user_settlement` | [bool](#bool) |  | allow_user_settlement is whether this market allows users to initiate their own settlements. For example, the FillBids and FillAsks endpoints are available if and only if this is true. The MarketSettle endpoint is only available to market actors regardless of the value of this field. |
 | `access_grants` | [AccessGrant](#provenance-exchange-v1-AccessGrant) | repeated | access_grants is the list of addresses and permissions granted for this market. |
-| `req_attr_create_ask` | [string](#string) | repeated | req_attr_create_ask is a list of attributes required on an account for it to be allowed to create an ask order. An account must have all of these attributes in order to create an ask order in this market. If the list is empty, any account can create ask orders in this market.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "b.x.a", or "c.b.a.x". |
-| `req_attr_create_bid` | [string](#string) | repeated | req_attr_create_ask is a list of attributes required on an account for it to be allowed to create a bid order. An account must have all of these attributes in order to create a bid order in this market. If the list is empty, any account can create bid orders in this market.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "c.b.x.a", or "c.b.a.x". |
+| `req_attr_create_ask` | [string](#string) | repeated | req_attr_create_ask is a list of attributes required on an account for it to be allowed to create an ask order. An account must have all of these attributes in order to create an ask order in this market. If the list is empty, any account can create ask orders in this market. Max is 25 entries.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "b.x.a", or "c.b.a.x". |
+| `req_attr_create_bid` | [string](#string) | repeated | req_attr_create_ask is a list of attributes required on an account for it to be allowed to create a bid order. An account must have all of these attributes in order to create a bid order in this market. If the list is empty, any account can create bid orders in this market. Max is 25 entries.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "c.b.x.a", or "c.b.a.x". |
 | `accepting_commitments` | [bool](#bool) |  | accepting_commitments is whether the market is allowing users to commit funds to it. |
 | `fee_create_commitment_flat` | [cosmos.base.v1beta1.Coin](#cosmos-base-v1beta1-Coin) | repeated | fee_create_commitment_flat is the flat fee charged for creating a commitment. Each coin entry is a separate option. When a commitment is created, one of these must be paid. If empty, no fee is required to create a commitment. |
 | `commitment_settlement_bips` | [uint32](#uint32) |  | commitment_settlement_bips is the fraction of a commitment settlement that will be paid to the exchange. It is represented in basis points (1/100th of 1%, e.g. 0.0001) and is limited to 0 to 10,000 inclusive. During a commitment settlement, the inputs are summed and NAVs are used to convert that total to the intermediary denom, then to the fee denom. That is then multiplied by this value to get the fee amount that will be transferred out of the market's account into the exchange for that settlement.<br>Summing the inputs effectively doubles the value of the settlement from what what is usually thought of as the value of a trade. That should be taken into account when setting this value. E.g. if two accounts are trading 10apples for 100grapes, the inputs total will be 10apples,100grapes (which might then be converted to USD then nhash before applying this ratio); Usually, though, the value of that trade would be viewed as either just 10apples or just 100grapes. |
 | `intermediary_denom` | [string](#string) |  | intermediary_denom is the denom that funds get converted to (before being converted to the chain's fee denom) when calculating the fees that are paid to the exchange. NAVs are used for this conversion and actions will fail if a NAV is needed but not available. |
-| `req_attr_create_commitment` | [string](#string) | repeated | req_attr_create_commitment is a list of attributes required on an account for it to be allowed to create a commitment. An account must have all of these attributes in order to create a commitment in this market. If the list is empty, any account can create commitments in this market.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "c.b.x.a", or "c.b.a.x". |
+| `req_attr_create_commitment` | [string](#string) | repeated | req_attr_create_commitment is a list of attributes required on an account for it to be allowed to create a commitment. An account must have all of these attributes in order to create a commitment in this market. If the list is empty, any account can create commitments in this market. Max is 25 entries.<br>An entry that starts with "*." will match any attributes that end with the rest of it. E.g. "*.b.a" will match all of "c.b.a", "x.b.a", and "e.d.c.b.a"; but not "b.a", "xb.a", "c.b.x.a", or "c.b.a.x". |
 
 
 
@@ -5652,422 +5619,6 @@ state import/export so that we can avoid non-deterministic maps in the genesis f
 
 
 
-<a name="provenance_trigger_v1_tx-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## provenance/trigger/v1/tx.proto
-
-
-
-<a name="provenance-trigger-v1-MsgCreateTriggerRequest"></a>
-
-### MsgCreateTriggerRequest
-MsgCreateTriggerRequest is the request type for creating a trigger RPC
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `authorities` | [string](#string) | repeated | The signing authorities for the request |
-| `event` | [google.protobuf.Any](#google-protobuf-Any) |  | The event that must be detected for the trigger to fire. |
-| `actions` | [google.protobuf.Any](#google-protobuf-Any) | repeated | The messages to run when the trigger fires. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-MsgCreateTriggerResponse"></a>
-
-### MsgCreateTriggerResponse
-MsgCreateTriggerResponse is the response type for creating a trigger RPC
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `id` | [uint64](#uint64) |  | trigger id that is generated on creation. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-MsgDestroyTriggerRequest"></a>
-
-### MsgDestroyTriggerRequest
-MsgDestroyTriggerRequest is the request type for creating a trigger RPC
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `id` | [uint64](#uint64) |  | the id of the trigger to destroy. |
-| `authority` | [string](#string) |  | The signing authority for the request |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-MsgDestroyTriggerResponse"></a>
-
-### MsgDestroyTriggerResponse
-MsgDestroyTriggerResponse is the response type for creating a trigger RPC
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
-
-<a name="provenance-trigger-v1-Msg"></a>
-
-### Msg
-Msg
-
-| Method Name | Request Type | Response Type | Description |
-| ----------- | ------------ | ------------- | ------------|
-| `CreateTrigger` | [MsgCreateTriggerRequest](#provenance-trigger-v1-MsgCreateTriggerRequest) | [MsgCreateTriggerResponse](#provenance-trigger-v1-MsgCreateTriggerResponse) | CreateTrigger is the RPC endpoint for creating a trigger |
-| `DestroyTrigger` | [MsgDestroyTriggerRequest](#provenance-trigger-v1-MsgDestroyTriggerRequest) | [MsgDestroyTriggerResponse](#provenance-trigger-v1-MsgDestroyTriggerResponse) | DestroyTrigger is the RPC endpoint for creating a trigger |
-
- <!-- end services -->
-
-
-
-<a name="provenance_trigger_v1_query-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## provenance/trigger/v1/query.proto
-
-
-
-<a name="provenance-trigger-v1-QueryTriggerByIDRequest"></a>
-
-### QueryTriggerByIDRequest
-QueryTriggerByIDRequest queries for the Trigger with an identifier of id.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `id` | [uint64](#uint64) |  | The id of the trigger to query. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-QueryTriggerByIDResponse"></a>
-
-### QueryTriggerByIDResponse
-QueryTriggerByIDResponse contains the requested Trigger.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger` | [Trigger](#provenance-trigger-v1-Trigger) |  | The trigger object that was queried for. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-QueryTriggersRequest"></a>
-
-### QueryTriggersRequest
-QueryTriggersRequest queries for all triggers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `pagination` | [cosmos.base.query.v1beta1.PageRequest](#cosmos-base-query-v1beta1-PageRequest) |  | pagination defines an optional pagination for the request. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-QueryTriggersResponse"></a>
-
-### QueryTriggersResponse
-QueryTriggersResponse contains the list of Triggers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `triggers` | [Trigger](#provenance-trigger-v1-Trigger) | repeated | List of Trigger objects. |
-| `pagination` | [cosmos.base.query.v1beta1.PageResponse](#cosmos-base-query-v1beta1-PageResponse) |  | pagination defines an optional pagination for the response. |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
-
-<a name="provenance-trigger-v1-Query"></a>
-
-### Query
-Query defines the gRPC querier service for trigger module.
-
-| Method Name | Request Type | Response Type | Description |
-| ----------- | ------------ | ------------- | ------------|
-| `TriggerByID` | [QueryTriggerByIDRequest](#provenance-trigger-v1-QueryTriggerByIDRequest) | [QueryTriggerByIDResponse](#provenance-trigger-v1-QueryTriggerByIDResponse) | TriggerByID returns a trigger matching the ID. |
-| `Triggers` | [QueryTriggersRequest](#provenance-trigger-v1-QueryTriggersRequest) | [QueryTriggersResponse](#provenance-trigger-v1-QueryTriggersResponse) | Triggers returns the list of triggers. |
-
- <!-- end services -->
-
-
-
-<a name="provenance_trigger_v1_event-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## provenance/trigger/v1/event.proto
-
-
-
-<a name="provenance-trigger-v1-EventTriggerCreated"></a>
-
-### EventTriggerCreated
-EventTriggerCreated is an event for when a trigger is created
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [string](#string) |  | trigger_id is a unique identifier of the trigger. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-EventTriggerDestroyed"></a>
-
-### EventTriggerDestroyed
-EventTriggerDestroyed is an event for when a trigger is destroyed
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [string](#string) |  | trigger_id is a unique identifier of the trigger. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-EventTriggerDetected"></a>
-
-### EventTriggerDetected
-EventTriggerDetected is an event for when a trigger's event is detected
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [string](#string) |  | trigger_id is a unique identifier of the trigger. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-EventTriggerExecuted"></a>
-
-### EventTriggerExecuted
-EventTriggerExecuted is an event for when a trigger is executed.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [string](#string) |  | trigger_id is a unique identifier of the trigger. |
-| `owner` | [string](#string) |  | owner is the creator of the trigger. |
-| `success` | [bool](#bool) |  | success indicates if all executed actions were successful. |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="provenance_trigger_v1_genesis-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## provenance/trigger/v1/genesis.proto
-
-
-
-<a name="provenance-trigger-v1-GasLimit"></a>
-
-### GasLimit
-GasLimit defines the trigger module's grouping of a trigger and a gas limit
-Deprecated: The GasLimit type is no longer used since we use flat fees.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [uint64](#uint64) |  | The identifier of the trigger this GasLimit belongs to. Deprecated: The GasLimit type is no longer used since we use flat fees. |
-| `amount` | [uint64](#uint64) |  | The maximum amount of gas that the trigger can use. Deprecated: The GasLimit type is no longer used since we use flat fees. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-GenesisState"></a>
-
-### GenesisState
-GenesisState defines the trigger module's genesis state.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `trigger_id` | [uint64](#uint64) |  | Trigger id is the next auto incremented id to be assigned to the next created trigger |
-| `queue_start` | [uint64](#uint64) |  | Queue start is the starting index of the queue. |
-| `triggers` | [Trigger](#provenance-trigger-v1-Trigger) | repeated | Triggers to initially start with. |
-| `gas_limits` | [GasLimit](#provenance-trigger-v1-GasLimit) | repeated | Maximum amount of gas that the triggers can use. Deprecated: We no longer need to keep track of gas limits since we use flat fees. |
-| `queued_triggers` | [QueuedTrigger](#provenance-trigger-v1-QueuedTrigger) | repeated | Triggers to initially start with in the queue. |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="provenance_trigger_v1_trigger-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## provenance/trigger/v1/trigger.proto
-
-
-
-<a name="provenance-trigger-v1-Attribute"></a>
-
-### Attribute
-Attribute
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `name` | [string](#string) |  | The name of the attribute that the event must have to be considered a match. |
-| `value` | [string](#string) |  | The value of the attribute that the event must have to be considered a match. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-BlockHeightEvent"></a>
-
-### BlockHeightEvent
-BlockHeightEvent
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `block_height` | [uint64](#uint64) |  | The height that the trigger should fire at. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-BlockTimeEvent"></a>
-
-### BlockTimeEvent
-BlockTimeEvent
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `time` | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The time the trigger should fire at. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-QueuedTrigger"></a>
-
-### QueuedTrigger
-QueuedTrigger
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `block_height` | [uint64](#uint64) |  | The block height the trigger was detected and queued. |
-| `time` | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | The time the trigger was detected and queued. |
-| `trigger` | [Trigger](#provenance-trigger-v1-Trigger) |  | The trigger that was detected. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-TransactionEvent"></a>
-
-### TransactionEvent
-TransactionEvent
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `name` | [string](#string) |  | The name of the event for a match. |
-| `attributes` | [Attribute](#provenance-trigger-v1-Attribute) | repeated | The attributes that must be present for a match. |
-
-
-
-
-
-
-<a name="provenance-trigger-v1-Trigger"></a>
-
-### Trigger
-Trigger
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `id` | [uint64](#uint64) |  | An integer to uniquely identify the trigger. |
-| `owner` | [string](#string) |  | The owner of the trigger. |
-| `event` | [google.protobuf.Any](#google-protobuf-Any) |  | The event that must be detected for the trigger to fire. |
-| `actions` | [google.protobuf.Any](#google-protobuf-Any) | repeated | The messages to run when the trigger fires. |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
 <a name="provenance_attribute_v1_tx-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -6506,8 +6057,8 @@ AttributeType defines the type of the data stored in the attribute value
 | `ATTRIBUTE_TYPE_JSON` | `2` | ATTRIBUTE_TYPE_JSON defines an attribute value that contains a byte string containing json data |
 | `ATTRIBUTE_TYPE_STRING` | `3` | ATTRIBUTE_TYPE_STRING defines an attribute value that contains a generic string value |
 | `ATTRIBUTE_TYPE_URI` | `4` | ATTRIBUTE_TYPE_URI defines an attribute value that contains a URI |
-| `ATTRIBUTE_TYPE_INT` | `5` | ATTRIBUTE_TYPE_INT defines an attribute value that contains an integer (cast as int64) |
-| `ATTRIBUTE_TYPE_FLOAT` | `6` | ATTRIBUTE_TYPE_FLOAT defines an attribute value that contains a float |
+| `ATTRIBUTE_TYPE_INT` | `5` | ATTRIBUTE_TYPE_INT defines an attribute value that contains an integer (limited to 250 chars). |
+| `ATTRIBUTE_TYPE_FLOAT` | `6` | ATTRIBUTE_TYPE_FLOAT defines an attribute value that contains a float (limited to 250 chars). |
 | `ATTRIBUTE_TYPE_PROTO` | `7` | ATTRIBUTE_TYPE_PROTO defines an attribute value that contains a serialized proto value in bytes |
 | `ATTRIBUTE_TYPE_BYTES` | `8` | ATTRIBUTE_TYPE_BYTES defines an attribute value that contains an untyped array of bytes |
 
@@ -9436,7 +8987,7 @@ MsgAddFinalizeActivateMarkerRequest defines the Msg/AddFinalizeActivateMarker re
 | `supply_fixed` | [bool](#bool) |  |  |
 | `allow_governance_control` | [bool](#bool) |  |  |
 | `allow_forced_transfer` | [bool](#bool) |  |  |
-| `required_attributes` | [string](#string) | repeated |  |
+| `required_attributes` | [string](#string) | repeated | Limited to 25 entries. |
 | `usd_cents` | [uint64](#uint64) |  | **Deprecated.**  |
 | `volume` | [uint64](#uint64) |  |  |
 | `usd_mills` | [uint64](#uint64) |  |  |
@@ -9475,7 +9026,7 @@ If being provided as a governance proposal, set the from_address to the gov modu
 | `supply_fixed` | [bool](#bool) |  |  |
 | `allow_governance_control` | [bool](#bool) |  |  |
 | `allow_forced_transfer` | [bool](#bool) |  |  |
-| `required_attributes` | [string](#string) | repeated |  |
+| `required_attributes` | [string](#string) | repeated | Limited to 25 entries. |
 | `usd_cents` | [uint64](#uint64) |  | **Deprecated.**  |
 | `volume` | [uint64](#uint64) |  |  |
 | `usd_mills` | [uint64](#uint64) |  |  |
@@ -10091,7 +9642,7 @@ MsgUpdateRequireDepositAccessResponse defines the Msg/UpdateRequireDepositAccess
 <a name="provenance-marker-v1-MsgUpdateRequiredAttributesRequest"></a>
 
 ### MsgUpdateRequiredAttributesRequest
-MsgUpdateRequiredAttributesRequest defines a msg to update/add/remove required attributes from a resticted marker
+MsgUpdateRequiredAttributesRequest defines a msg to update/add/remove required attributes from a restricted marker
 signer must have transfer authority to change attributes, to update attribute add current to remove list and new to
 add list
 
@@ -10099,8 +9650,8 @@ add list
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `denom` | [string](#string) |  | The denomination of the marker to update. |
-| `remove_required_attributes` | [string](#string) | repeated | List of required attributes to remove from marker. |
-| `add_required_attributes` | [string](#string) | repeated | List of required attributes to add to marker. |
+| `remove_required_attributes` | [string](#string) | repeated | List of required attributes to remove from marker. Limited to 25 entries. |
+| `add_required_attributes` | [string](#string) | repeated | List of required attributes to add to marker. Limited to 25 entries. A marker can have at most 25 required attributes. |
 | `transfer_authority` | [string](#string) |  | The signer of the message. Must have transfer authority to marker or be governance module account address. |
 
 
@@ -10121,8 +9672,8 @@ MsgUpdateRequiredAttributesResponse defines the Msg/UpdateRequiredAttributes res
 <a name="provenance-marker-v1-MsgUpdateSendDenyListRequest"></a>
 
 ### MsgUpdateSendDenyListRequest
-MsgUpdateSendDenyListRequest defines a msg to add/remove addresses to send deny list for a resticted marker
-signer must have transfer authority
+MsgUpdateSendDenyListRequest defines a msg to add/remove addresses to send deny list for a restricted marker.
+Signer must have transfer authority.
 
 
 | Field | Type | Label | Description |
@@ -10130,7 +9681,7 @@ signer must have transfer authority
 | `denom` | [string](#string) |  | The denomination of the marker to update. |
 | `remove_denied_addresses` | [string](#string) | repeated | List of bech32 addresses to remove from the deny send list. |
 | `add_denied_addresses` | [string](#string) | repeated | List of bech32 addresses to add to the deny send list. |
-| `authority` | [string](#string) |  | The signer of the message. Must have admin authority to marker or be governance module account address. |
+| `authority` | [string](#string) |  | The signer of the message. Must have transfer authority to marker or be governance module account address. |
 
 
 
@@ -10239,7 +9790,7 @@ Msg defines the Marker Msg service.
 | `UpdateForcedTransfer` | [MsgUpdateForcedTransferRequest](#provenance-marker-v1-MsgUpdateForcedTransferRequest) | [MsgUpdateForcedTransferResponse](#provenance-marker-v1-MsgUpdateForcedTransferResponse) | UpdateForcedTransfer updates the allow_forced_transfer field of a marker via governance proposal. |
 | `UpdateRequireDepositAccess` | [MsgUpdateRequireDepositAccessRequest](#provenance-marker-v1-MsgUpdateRequireDepositAccessRequest) | [MsgUpdateRequireDepositAccessResponse](#provenance-marker-v1-MsgUpdateRequireDepositAccessResponse) | UpdateRequireDepositAccess updates the require_deposit_access field of a marker. Signer must have admin access or be the governance module account. |
 | `SetAccountData` | [MsgSetAccountDataRequest](#provenance-marker-v1-MsgSetAccountDataRequest) | [MsgSetAccountDataResponse](#provenance-marker-v1-MsgSetAccountDataResponse) | SetAccountData sets the accountdata for a denom. Signer must have deposit authority. |
-| `UpdateSendDenyList` | [MsgUpdateSendDenyListRequest](#provenance-marker-v1-MsgUpdateSendDenyListRequest) | [MsgUpdateSendDenyListResponse](#provenance-marker-v1-MsgUpdateSendDenyListResponse) | UpdateSendDenyList will only succeed if signer has admin authority |
+| `UpdateSendDenyList` | [MsgUpdateSendDenyListRequest](#provenance-marker-v1-MsgUpdateSendDenyListRequest) | [MsgUpdateSendDenyListResponse](#provenance-marker-v1-MsgUpdateSendDenyListResponse) | UpdateSendDenyList will only succeed if signer has transfer authority. |
 | `AddNetAssetValues` | [MsgAddNetAssetValuesRequest](#provenance-marker-v1-MsgAddNetAssetValuesRequest) | [MsgAddNetAssetValuesResponse](#provenance-marker-v1-MsgAddNetAssetValuesResponse) | AddNetAssetValues sets the net asset value for a marker. |
 | `SetAdministratorProposal` | [MsgSetAdministratorProposalRequest](#provenance-marker-v1-MsgSetAdministratorProposalRequest) | [MsgSetAdministratorProposalResponse](#provenance-marker-v1-MsgSetAdministratorProposalResponse) | SetAdministratorProposal sets administrators with specific access on the marker |
 | `RemoveAdministratorProposal` | [MsgRemoveAdministratorProposalRequest](#provenance-marker-v1-MsgRemoveAdministratorProposalRequest) | [MsgRemoveAdministratorProposalResponse](#provenance-marker-v1-MsgRemoveAdministratorProposalResponse) | RemoveAdministratorProposal removes administrators with specific access on the marker |
@@ -10603,7 +10154,7 @@ MarkerAccount holds the marker configuration information in addition to a base a
 | `supply_fixed` | [bool](#bool) |  | A fixed supply will mint additional coin automatically if the total supply decreases below a set value. This may occur if the coin is burned or an account holding the coin is slashed. (default: true) |
 | `allow_governance_control` | [bool](#bool) |  | indicates that governance based control is allowed for this marker |
 | `allow_forced_transfer` | [bool](#bool) |  | Whether an admin can transfer restricted coins from a 3rd-party account without their signature. |
-| `required_attributes` | [string](#string) | repeated | list of required attributes on restricted marker in order to send and receive transfers if sender does not have transfer authority |
+| `required_attributes` | [string](#string) | repeated | list of required attributes on restricted marker in order to send and receive transfers if sender does not have transfer authority. Limited to 25 entries. |
 | `require_deposit_access` | [bool](#bool) |  | requires that an address have deposit access in order to send coins into this marker account, regardless of marker type. When false (default), only restricted markers enforce deposit access. |
 
 
@@ -11052,6 +10603,23 @@ AccessGrant associates a collection of permissions with an address for delegated
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `address` | [string](#string) |  |  |
+| `permissions` | [Access](#provenance-marker-v1-Access) | repeated |  |
+
+
+
+
+
+
+<a name="provenance-marker-v1-MarkerPermissions"></a>
+
+### MarkerPermissions
+MarkerPermissions is the stored value for a single address' permissions on a
+marker. The marker and grantee addresses are encoded in the store key, so only
+the permission list is stored here.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
 | `permissions` | [Access](#provenance-marker-v1-Access) | repeated |  |
 
 
@@ -11921,7 +11489,7 @@ MsgAddScopeDataAccessRequest is the request to add data access AccAddress to sco
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | scope MetadataAddress for updating data access |
-| `data_access` | [string](#string) | repeated | AccAddress addresses to be added to scope |
+| `data_access` | [string](#string) | repeated | AccAddress addresses to be added to scope. Limited to 100 addresses max. Scopes are limited to 100 data access addresses. |
 | `signers` | [string](#string) | repeated | signers is the list of address of those signing this request. |
 
 
@@ -11948,7 +11516,7 @@ MsgAddScopeOwnerRequest is the request to add owner AccAddress to scope
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | scope MetadataAddress for updating data access |
-| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | owner parties to add to the scope |
+| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | Owner parties to add to the scope. Scopes are limited to 25 owners max. |
 | `signers` | [string](#string) | repeated | signers is the list of address of those signing this request. |
 
 
@@ -12141,7 +11709,7 @@ MsgDeleteScopeDataAccessRequest is the request to remove data access AccAddress 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | scope MetadataAddress for removing data access |
-| `data_access` | [string](#string) | repeated | AccAddress address to be removed from scope |
+| `data_access` | [string](#string) | repeated | AccAddress address to be removed from scope. Limited to 100 addresses max. |
 | `signers` | [string](#string) | repeated | signers is the list of address of those signing this request. |
 
 
@@ -13354,8 +12922,8 @@ Scope defines a root reference for a collection of records owned by one or more 
 | ----- | ---- | ----- | ----------- |
 | `scope_id` | [bytes](#bytes) |  | Unique ID for this scope. Implements sdk.Address interface for use where addresses are required in Cosmos |
 | `specification_id` | [bytes](#bytes) |  | the scope specification that contains the specifications for data elements allowed within this scope |
-| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | These parties represent top level owners of the records within. These parties must sign any requests that modify the data within the scope. These addresses are in union with parties listed on the sessions. |
-| `data_access` | [string](#string) | repeated | Addresses in this list are authorized to receive off-chain data associated with this scope. |
+| `owners` | [Party](#provenance-metadata-v1-Party) | repeated | These parties represent top level owners of the records within. These parties must sign any requests that modify the data within the scope. These addresses are in union with parties listed on the sessions. Limited to 25 owners max. |
+| `data_access` | [string](#string) | repeated | Addresses in this list are authorized to receive off-chain data associated with this scope. Limited to 100 addresses max. |
 | `value_owner_address` | [string](#string) |  | The address that controls the value associated with this scope.<br>The value owner is actually tracked by the bank module using a coin with the denom "nft/<scope_id>". The value owner can be changed using WriteScope or anything that transfers funds, e.g. MsgSend.<br>During WriteScope: - If this field is empty, it indicates that there should not be a change to the value owner. I.e. Once a scope has a value owner, it will always have one (until it's deleted). - If this field has a value, the existing value owner will be looked up, and - If there's already an existing value owner, they must be a signer, and the coin will be transferred to the new value owner. - If there isn't yet a value owner, the coin will be minted and sent to the new value owner. If the scope already exists, the owners must be signers (just like changing other fields). If it's a new scope, there's no special signer limitations related to the value owner. |
 | `require_party_rollup` | [bool](#bool) |  | Whether all parties in this scope and its sessions must be present in this scope's owners field. This also enables use of optional=true scope owners and session parties. |
 
@@ -13377,7 +12945,7 @@ NOTE: When there are no more Records within a Scope that reference a Session, th
 | ----- | ---- | ----- | ----------- |
 | `session_id` | [bytes](#bytes) |  |  |
 | `specification_id` | [bytes](#bytes) |  | unique id of the contract specification that was used to create this session. |
-| `parties` | [Party](#provenance-metadata-v1-Party) | repeated | parties is the set of identities that signed this contract |
+| `parties` | [Party](#provenance-metadata-v1-Party) | repeated | parties is the set of identities that signed this contract. Limited to 25 parties max. |
 | `name` | [string](#string) |  | name to associate with this session execution context, typically classname |
 | `context` | [bytes](#bytes) |  | context is a field for storing client specific data associated with a session. |
 | `audit` | [AuditFields](#provenance-metadata-v1-AuditFields) |  | Created by, updated by, timestamps, version number, and related info. |

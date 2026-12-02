@@ -216,6 +216,12 @@ func MetadataAddressFromDenom(denom string) (MetadataAddress, error) {
 	return rv, nil
 }
 
+// IsMetadataDenom returns true if the provided denom is for a metadata entity.
+func IsMetadataDenom(denom string) bool {
+	addr, err := MetadataAddressFromDenom(denom)
+	return len(addr) > 0 && err == nil
+}
+
 // ScopeMetadataAddress creates a MetadataAddress instance for the given scope by its uuid
 func ScopeMetadataAddress(scopeUUID uuid.UUID) MetadataAddress {
 	bz, err := scopeUUID.MarshalBinary()

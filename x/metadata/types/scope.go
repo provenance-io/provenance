@@ -15,7 +15,20 @@ const (
 	// A sane default for maximum length of an audit message string (memo)
 	maxAuditMessageLength = 200
 	UsdDenom              = "usd"
+	maxParties            = 25
+	// MaxDataAccess is the maximum number of data access addresses a scope can have.
+	// It's also the maximum number of data access addresses allowed in a Msg.
+	MaxDataAccess = 100
 )
+
+// ValidateDataAccessCount returns an error if there are too many data access addresses.
+// The field is included in the error message, e.g. "data access addresses".
+func ValidateDataAccessCount(field string, dataAccess []string) error {
+	if len(dataAccess) > MaxDataAccess {
+		return fmt.Errorf("too many %s (max %d, but found %d)", field, MaxDataAccess, len(dataAccess))
+	}
+	return nil
+}
 
 // NewScope creates a new instance.
 func NewScope(
@@ -59,6 +72,9 @@ func (s Scope) ValidateBasic() error {
 	if err = s.ValidateOwnersBasic(); err != nil {
 		return err
 	}
+	if err = ValidateDataAccessCount("data access addresses on scope", s.DataAccess); err != nil {
+		return err
+	}
 	for _, d := range s.DataAccess {
 		if _, err = sdk.AccAddressFromBech32(d); err != nil {
 			return fmt.Errorf("invalid address in data access on scope: %w", err)
@@ -73,6 +89,9 @@ func (s Scope) ValidateBasic() error {
 }
 
 func (s Scope) ValidateOwnersBasic() error {
+	if len(s.Owners) > maxParties {
+		return fmt.Errorf("invalid scope owners: too many owners (%d max, but found %d)", maxParties, len(s.Owners))
+	}
 	if err := ValidatePartiesBasic(s.Owners); err != nil {
 		return fmt.Errorf("invalid scope owners: %w", err)
 	}
@@ -194,6 +213,9 @@ func (s Session) ValidateBasic() error {
 	}
 	if prefix != PrefixSession {
 		return fmt.Errorf("invalid session identifier (expected: %s, got %s)", PrefixSession, prefix)
+	}
+	if len(s.Parties) > maxParties {
+		return fmt.Errorf("invalid session parties: too many parties (%d max, but found %d)", maxParties, len(s.Parties))
 	}
 	err = ValidatePartiesBasic(s.Parties)
 	if err != nil {
@@ -418,15 +440,21 @@ func (p Party) ValidateBasic() error {
 
 // ValidatePartiesAreUnique makes sure that no two provided parties are the same.
 func ValidatePartiesAreUnique(parties []Party) error {
-	for i := 0; i < len(parties)-1; i++ {
-		for j := i + 1; j < len(parties); j++ {
-			if parties[i].IsSameAs(&parties[j]) {
-				return fmt.Errorf("duplicate parties not allowed: address = %s, role = %s, indexes: %d, %d",
-					parties[i].Address, parties[i].Role.SimpleString(), i, j)
-			}
+	seen := make(map[string]int)
+	for i, party := range parties {
+		k := getPartyMapKey(party)
+		if j, alreadySeen := seen[k]; alreadySeen {
+			return fmt.Errorf("duplicate parties not allowed: address = %s, role = %s, indexes: %d, %d",
+				party.Address, party.Role.SimpleString(), j, i)
 		}
+		seen[k] = i
 	}
 	return nil
+}
+
+// getPartyMapKey returns the map key used by ValidatePartiesAreUnique.
+func getPartyMapKey(party Party) string {
+	return party.Address + "~" + party.Role.SimpleString()
 }
 
 // ValidatePartiesBasic validates a required list of parties.
