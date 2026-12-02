@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -668,6 +669,70 @@ func (s *ConsKeyRotationTestSuite) TestRotate_EvidenceAgeWarning() {
 	}
 	if s.Assert().NotEmpty(evidenceErr, "max age equal to unbonding: error log about evidence max age") {
 		s.Assert().Contains(evidenceErr, "12345", "error log includes MaxAgeNumBlocks")
+	}
+}
+
+var consKeyRotationChainPrefixes = map[string]string{
+	"pio-mainnet-1": AccountAddressPrefixMainNet + "valoper1",
+	"pio-testnet-1": AccountAddressPrefixTestNet + "valoper1",
+}
+
+// Operator prefixes are checked on the raw string: parsing uses whichever prefix the process configured.
+func consKeyRotationTableProblems(table map[string][]consKeyRotation) []string {
+	var problems []string
+	for chainID, entries := range table {
+		valoperPrefix, known := consKeyRotationChainPrefixes[chainID]
+		if !known {
+			problems = append(problems, fmt.Sprintf("unknown chain id %q", chainID))
+		}
+		if len(entries) == 0 {
+			problems = append(problems, fmt.Sprintf("%s: no entries", chainID))
+			continue
+		}
+		parsed, errs := parseConsKeyRotations(entries)
+		for _, err := range errs {
+			problems = append(problems, fmt.Sprintf("%s: %v", chainID, err))
+		}
+		if len(errs) == 0 && len(parsed) != len(entries) {
+			problems = append(problems, fmt.Sprintf("%s: parsed %d of %d entries", chainID, len(parsed), len(entries)))
+		}
+		if !known {
+			continue
+		}
+		for i, e := range entries {
+			if !strings.HasPrefix(e.Operator, valoperPrefix) {
+				problems = append(problems, fmt.Sprintf("%s: entry %d operator %q does not start with %q", chainID, i, e.Operator, valoperPrefix))
+			}
+		}
+	}
+	return problems
+}
+
+func TestConsKeyRotationsTable(t *testing.T) {
+	assert.Empty(t, consKeyRotationTableProblems(consKeyRotations), "consKeyRotations")
+}
+
+func TestConsKeyRotationsTable_RejectsBadTables(t *testing.T) {
+	// Parsing uses the process-wide prefix, so this operator is valid to the parser and wrong for both chains.
+	op := sdk.ValAddress(ed25519.GenPrivKey().PubKey().Address()).String()
+	good := consKeyRotation{Operator: op, OldPubKey: b64Key(newConsPubKey()), NewPubKey: b64Key(newConsPubKey())}
+	badPubKey := consKeyRotation{Operator: op, OldPubKey: "not base64!", NewPubKey: b64Key(newConsPubKey())}
+
+	tests := []struct {
+		name  string
+		table map[string][]consKeyRotation
+		want  string
+	}{
+		{"unknown chain id", map[string][]consKeyRotation{"pio-mainet-1": {good}}, "unknown chain id"},
+		{"empty entry list", map[string][]consKeyRotation{"pio-testnet-1": {}}, "no entries"},
+		{"unparseable pubkey", map[string][]consKeyRotation{"pio-testnet-1": {badPubKey}}, "invalid old pubkey"},
+		{"wrong operator prefix", map[string][]consKeyRotation{"pio-mainnet-1": {good}}, "does not start with"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			problems := consKeyRotationTableProblems(tc.table)
+			assert.Contains(t, strings.Join(problems, "\n"), tc.want, "problems")
+		})
 	}
 }
 
