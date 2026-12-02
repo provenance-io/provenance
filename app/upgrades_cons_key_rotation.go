@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -193,14 +194,18 @@ func rotateConsensusKey(ctx sdk.Context, app *App, r parsedConsKeyRotation) (app
 	}
 
 	var squatter *stakingtypes.Validator
-	var squatterOp sdk.ValAddress
 	holder, err := app.StakingKeeper.GetValidatorByConsAddr(ctx, newAddr)
 	switch {
 	case err == nil && holder.OperatorAddress != val.OperatorAddress:
-		squatter = &holder
-		if squatterOp, err = sdk.ValAddressFromBech32(holder.OperatorAddress); err != nil {
-			return skip("invalid operator %q of validator at new consensus address %s: %v", holder.OperatorAddress, newAddr, err)
+		holderPk, pkErr := holder.ConsPubKey()
+		if pkErr != nil {
+			return skip("could not get consensus pubkey of validator %s at new consensus address %s: %v", holder.OperatorAddress, newAddr, pkErr)
 		}
+		// An index entry left as an earlier rotation's old-address alias is not a squatter.
+		if !holderPk.Equals(r.NewPubKey) {
+			return skip("new consensus address %s is an alias of validator %s", newAddr, holder.OperatorAddress)
+		}
+		squatter = &holder
 	case err != nil && !errors.Is(err, stakingtypes.ErrNoValidatorFound):
 		return skip("could not look up new consensus address %s: %v", newAddr, err)
 	}
@@ -218,11 +223,10 @@ func rotateConsensusKey(ctx sdk.Context, app *App, r parsedConsKeyRotation) (app
 	}
 	cacheCtx, write := ctx.CacheContext()
 	if squatter != nil {
-		applied.SquatterWasInSet, err = evictConsKeySquatter(cacheCtx, app, *squatter, r.NewPubKey)
+		applied.SquatterPlaceholder, applied.SquatterWasInSet, err = evictConsKeySquatter(cacheCtx, app, *squatter, r.NewPubKey)
 		if err != nil {
 			return skip("could not evict validator %s from new consensus address %s: %v", squatter.OperatorAddress, newAddr, err)
 		}
-		applied.SquatterPlaceholder = squatterPlaceholderPubKey(squatterOp)
 	}
 	if err = applyConsKeyRotation(cacheCtx, app, val, r); err != nil {
 		return skip("%v", err)
@@ -237,55 +241,82 @@ func rotateConsensusKey(ctx sdk.Context, app *App, r parsedConsKeyRotation) (app
 	return applied, true
 }
 
-// squatterPlaceholderPubKey is sha256("provenance/cons-key-rotation/squatter/" || operator) as an ed25519 pubkey.
-// Nobody holds its private key.
-func squatterPlaceholderPubKey(operator sdk.ValAddress) cryptotypes.PubKey {
-	h := sha256.Sum256(append([]byte("provenance/cons-key-rotation/squatter/"), operator...))
+// squatterPlaceholderPubKey is sha256("provenance/cons-key-rotation/squatter/" || operator || counter as 8 big-endian bytes)
+// as an ed25519 pubkey. Nobody holds its private key, but anyone can register it as a validator's pubkey.
+func squatterPlaceholderPubKey(operator sdk.ValAddress, counter uint64) cryptotypes.PubKey {
+	msg := append([]byte("provenance/cons-key-rotation/squatter/"), operator...)
+	msg = binary.BigEndian.AppendUint64(msg, counter)
+	h := sha256.Sum256(msg)
 	return &ed25519.PubKey{Key: h[:]}
 }
 
-// evictConsKeySquatter moves squatter off newPk. Returns whether it was in the validator set.
-// The squatter is jailed and moved to a placeholder key with tombstoned signing info, so it can
+// freeSquatterPlaceholder returns the first placeholder for operator whose address holds no staking index
+// entry, pubkey relation or signing info. Placeholders are public, so one may be registered in advance, and
+// overwriting another validator's index entry makes BeginBlock error once that validator is removed.
+func freeSquatterPlaceholder(ctx sdk.Context, app *App, operator sdk.ValAddress) (cryptotypes.PubKey, error) {
+	slashingStore := ctx.KVStore(app.GetKey(slashingtypes.StoreKey))
+	for counter := uint64(0); ; counter++ {
+		pk := squatterPlaceholderPubKey(operator, counter)
+		addr := sdk.ConsAddress(pk.Address())
+		_, err := app.StakingKeeper.GetValidatorByConsAddr(ctx, addr)
+		switch {
+		case err == nil:
+			continue
+		case !errors.Is(err, stakingtypes.ErrNoValidatorFound):
+			return nil, fmt.Errorf("could not look up placeholder address %s: %w", addr, err)
+		}
+		// Direct reads: the keeper's GetPubkey reports a missing relation with an untyped error.
+		if slashingStore.Has(slashingtypes.AddrPubkeyRelationKey(addr)) || slashingStore.Has(slashingtypes.ValidatorSigningInfoKey(addr)) {
+			continue
+		}
+		return pk, nil
+	}
+}
+
+// evictConsKeySquatter moves squatter off newPk. Returns the placeholder it now uses and whether it was in the validator set.
+// The squatter is jailed and moved to a free placeholder key with tombstoned signing info, so it can
 // never unjail. Its state at newPk's address is left for the rotation to overwrite.
-func evictConsKeySquatter(ctx sdk.Context, app *App, squatter stakingtypes.Validator, newPk cryptotypes.PubKey) (wasInSet bool, err error) {
+func evictConsKeySquatter(ctx sdk.Context, app *App, squatter stakingtypes.Validator, newPk cryptotypes.PubKey) (placeholder cryptotypes.PubKey, wasInSet bool, err error) {
 	op, err := sdk.ValAddressFromBech32(squatter.OperatorAddress)
 	if err != nil {
-		return false, fmt.Errorf("invalid squatter operator %q: %w", squatter.OperatorAddress, err)
+		return nil, false, fmt.Errorf("invalid squatter operator %q: %w", squatter.OperatorAddress, err)
 	}
 	power, err := app.StakingKeeper.GetLastValidatorPower(ctx, op)
 	if err != nil {
-		return false, fmt.Errorf("could not get squatter's last validator power: %w", err)
+		return nil, false, fmt.Errorf("could not get squatter's last validator power: %w", err)
+	}
+	if placeholder, err = freeSquatterPlaceholder(ctx, app, op); err != nil {
+		return nil, false, err
 	}
 
 	if !squatter.Jailed {
 		// Jail finds the validator through the index at newPk, so it must run before the key swap.
 		if err = app.StakingKeeper.Jail(ctx, sdk.ConsAddress(newPk.Address())); err != nil {
-			return false, fmt.Errorf("could not jail squatter: %w", err)
+			return nil, false, fmt.Errorf("could not jail squatter: %w", err)
 		}
 		if squatter, err = app.StakingKeeper.GetValidator(ctx, op); err != nil {
-			return false, fmt.Errorf("could not get squatter after jailing: %w", err)
+			return nil, false, fmt.Errorf("could not get squatter after jailing: %w", err)
 		}
 	}
 
-	placeholder := squatterPlaceholderPubKey(op)
 	pkAny, err := codectypes.NewAnyWithValue(placeholder)
 	if err != nil {
-		return false, fmt.Errorf("could not pack placeholder pubkey: %w", err)
+		return nil, false, fmt.Errorf("could not pack placeholder pubkey: %w", err)
 	}
 	squatter.ConsensusPubkey = pkAny
 	if err = app.StakingKeeper.SetValidator(ctx, squatter); err != nil {
-		return false, fmt.Errorf("could not set squatter: %w", err)
+		return nil, false, fmt.Errorf("could not set squatter: %w", err)
 	}
 	if err = app.StakingKeeper.SetValidatorByConsAddr(ctx, squatter); err != nil {
-		return false, fmt.Errorf("could not index placeholder address: %w", err)
+		return nil, false, fmt.Errorf("could not index placeholder address: %w", err)
 	}
 
 	placeholderAddr := sdk.ConsAddress(placeholder.Address())
 	info := slashingtypes.NewValidatorSigningInfo(placeholderAddr, ctx.BlockHeight(), 0, evidencetypes.DoubleSignJailEndTime, true, 0)
 	if err = app.SlashingKeeper.SetValidatorSigningInfo(ctx, placeholderAddr, info); err != nil {
-		return false, fmt.Errorf("could not set placeholder signing info: %w", err)
+		return nil, false, fmt.Errorf("could not set placeholder signing info: %w", err)
 	}
-	return power > 0, nil
+	return placeholder, power > 0, nil
 }
 
 // applyConsKeyRotation rewrites staking and slashing state for one validator.
