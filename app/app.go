@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -1146,20 +1145,12 @@ func shouldFilterEvent(e abci.Event) bool {
 // EndBlocker application updates every end block
 func (app *App) EndBlocker(ctx sdk.Context) (sdk.EndBlock, error) {
 	rv, err := app.mm.EndBlock(ctx)
-	if err != nil || len(app.consKeyRotationsApplied) == 0 || ctx.BlockHeight() != app.consKeyRotationsHeight {
+	if err != nil {
 		return rv, err
 	}
-	var powerErr error
-	powerOf := func(op sdk.ValAddress) (int64, bool) {
-		p, err := app.StakingKeeper.GetLastValidatorPower(ctx, op)
-		if err != nil {
-			powerErr = errors.Join(powerErr, fmt.Errorf("could not get last validator power of %s: %w", op, err))
-		}
-		return p, err == nil && p > 0
-	}
 	// A wrong validator set is worse than a failed block.
-	updates, err := mergeConsKeyRotationUpdates(rv.ValidatorUpdates, app.consKeyRotationsApplied, powerOf)
-	if err = errors.Join(err, powerErr); err != nil {
+	updates, err := rotatedValidatorUpdates(ctx, app, rv.ValidatorUpdates)
+	if err != nil {
 		return rv, fmt.Errorf("could not send rotated consensus keys to CometBFT: %w", err)
 	}
 	rv.ValidatorUpdates = updates

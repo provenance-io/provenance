@@ -227,6 +227,27 @@ func mergeConsKeyRotationUpdates(updates []abci.ValidatorUpdate, applied []appli
 	return rv, nil
 }
 
+// rotatedValidatorUpdates returns updates rewritten for the rotations applied in this block, or
+// updates unchanged in any other block.
+func rotatedValidatorUpdates(ctx sdk.Context, app *App, updates []abci.ValidatorUpdate) ([]abci.ValidatorUpdate, error) {
+	if len(app.consKeyRotationsApplied) == 0 || ctx.BlockHeight() != app.consKeyRotationsHeight {
+		return updates, nil
+	}
+	var powerErr error
+	powerOf := func(op sdk.ValAddress) (int64, bool) {
+		p, pErr := app.StakingKeeper.GetLastValidatorPower(ctx, op)
+		if pErr != nil {
+			powerErr = errors.Join(powerErr, fmt.Errorf("could not get last validator power of %s: %w", op, pErr))
+		}
+		return p, pErr == nil && p > 0
+	}
+	rv, err := mergeConsKeyRotationUpdates(updates, app.consKeyRotationsApplied, powerOf)
+	if err = errors.Join(err, powerErr); err != nil {
+		return nil, err
+	}
+	return rv, nil
+}
+
 // rotateConsensusKeys applies the entries for ctx.ChainID() from table and records the result on app.
 // Bad entries are logged and skipped; it never returns an error or panics.
 func rotateConsensusKeys(ctx sdk.Context, app *App, table map[string][]consKeyRotation) {
