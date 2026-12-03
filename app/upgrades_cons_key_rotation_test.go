@@ -273,7 +273,7 @@ func (s *ConsKeyRotationTestSuite) assertRotated(val stakingtypes.Validator, old
 	}
 	stub, err := s.app.SlashingKeeper.GetValidatorSigningInfo(s.ctx, oldAddr)
 	if s.Assert().NoError(err, "signing info at old") {
-		s.Assert().True(stub.Tombstoned, "old info Tombstoned")
+		s.Assert().False(stub.Tombstoned, "old info Tombstoned")
 		s.Assert().Equal(int64(100), stub.StartHeight, "old info StartHeight")
 		s.Assert().Zero(stub.IndexOffset, "old info IndexOffset")
 		s.Assert().Zero(stub.MissedBlocksCounter, "old info MissedBlocksCounter")
@@ -509,6 +509,38 @@ func (s *ConsKeyRotationTestSuite) TestRotate_DowntimeJailed() {
 	s.Assert().NoError(s.app.SlashingKeeper.Unjail(later, op), "Unjail after the jail period")
 }
 
+func (s *ConsKeyRotationTestSuite) TestRotate_OldKeyReRegisteredAfterRemoval() {
+	val, oldPriv := s.createBondedValidator(10)
+	op := s.GetOperator(val)
+	oldPk, newPk := oldPriv.PubKey(), newConsPubKey()
+	oldAddr := consAddrOf(oldPk)
+	sk := s.app.StakingKeeper
+
+	s.ctx = s.ctx.WithBlockHeight(100)
+	s.rotateOne(op, oldPk, newPk)
+	s.Require().Len(s.app.consKeyRotationsApplied, 1, "consKeyRotationsApplied")
+
+	delAddr := sdk.AccAddress(op)
+	del, err := sk.GetDelegation(s.ctx, delAddr, op)
+	s.Require().NoError(err, "GetDelegation")
+	_, _, err = sk.Undelegate(s.ctx, delAddr, op, del.Shares)
+	s.Require().NoError(err, "Undelegate")
+	_, err = sk.ApplyAndReturnValidatorSetUpdates(s.ctx)
+	s.Require().NoError(err, "ApplyAndReturnValidatorSetUpdates")
+	unbonding, err := sk.UnbondingTime(s.ctx)
+	s.Require().NoError(err, "UnbondingTime")
+	s.ctx = s.ctx.WithBlockHeight(200).WithBlockTime(s.ctx.BlockTime().Add(unbonding + time.Second))
+	s.Require().NoError(sk.UnbondAllMatureValidators(s.ctx), "UnbondAllMatureValidators")
+	_, err = sk.GetValidator(s.ctx, op)
+	s.Require().ErrorIs(err, stakingtypes.ErrNoValidatorFound, "rotated validator is removed")
+	// MsgCreateValidator rejects a pubkey only when this lookup succeeds.
+	_, err = sk.GetValidatorByConsAddr(s.ctx, oldAddr)
+	s.Require().Error(err, "GetValidatorByConsAddr(old) after removal")
+
+	s.createBondedValidatorWithKey(5, oldPriv)
+	s.Assert().False(s.app.SlashingKeeper.IsTombstoned(s.ctx, oldAddr), "re-registered old key is tombstoned, so its equivocations would be ignored")
+}
+
 func (s *ConsKeyRotationTestSuite) TestRotate_Unbonded() {
 	val, oldPriv := s.createUnbondedValidator(10)
 	s.Require().True(val.IsUnbonded(), "validator is unbonded")
@@ -549,7 +581,7 @@ func (s *ConsKeyRotationTestSuite) assertRotatesWithoutSigningInfo(val stakingty
 	}
 	stub, err := s.app.SlashingKeeper.GetValidatorSigningInfo(s.ctx, oldAddr)
 	if s.Assert().NoError(err, "signing info at old") {
-		s.Assert().True(stub.Tombstoned, "old info Tombstoned")
+		s.Assert().False(stub.Tombstoned, "old info Tombstoned")
 	}
 	if s.Assert().Len(s.app.consKeyRotationsApplied, 1, "consKeyRotationsApplied") {
 		s.Assert().False(s.app.consKeyRotationsApplied[0].WasInSet, "applied WasInSet")

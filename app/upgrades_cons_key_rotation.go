@@ -433,7 +433,7 @@ func evictConsKeySquatter(ctx sdk.Context, app *App, squatter stakingtypes.Valid
 }
 
 // applyConsKeyRotation rewrites staking and slashing state for one validator.
-// The old address keeps its staking index entry and gets a tombstoned signing info but no
+// The old address keeps its staking index entry and gets a fresh signing info but no
 // pubkey relation: votes for it still resolve, and evidence for it is ignored, never slashed.
 func applyConsKeyRotation(ctx sdk.Context, app *App, val stakingtypes.Validator, r parsedConsKeyRotation) error {
 	oldAddr, newAddr := sdk.ConsAddress(r.OldPubKey.Address()), sdk.ConsAddress(r.NewPubKey.Address())
@@ -472,7 +472,9 @@ func applyConsKeyRotation(ctx sdk.Context, app *App, val stakingtypes.Validator,
 		return fmt.Errorf("could not set new signing info: %w", err)
 	}
 	// Votes for the old address arrive through H+2; a fresh start height keeps the stub under the downtime threshold.
-	stub := slashingtypes.NewValidatorSigningInfo(oldAddr, ctx.BlockHeight(), 0, time.Unix(0, 0).UTC(), true, 0)
+	// Not tombstoned: once this validator is removed the old key can be registered again, and bonding
+	// reuses this info, so a tombstone would make that validator's equivocations unpunishable.
+	stub := slashingtypes.NewValidatorSigningInfo(oldAddr, ctx.BlockHeight(), 0, time.Unix(0, 0).UTC(), false, 0)
 	if err = app.SlashingKeeper.SetValidatorSigningInfo(ctx, oldAddr, stub); err != nil {
 		return fmt.Errorf("could not set old signing info stub: %w", err)
 	}
