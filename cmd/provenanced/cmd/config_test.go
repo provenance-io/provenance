@@ -321,6 +321,7 @@ telemetry.statsd-addr=""`,
 			`abci="socket"
 db_backend="goleveldb"
 db_dir="data"
+event_bus_buffer_capacity=0
 filter_peers=false
 genesis_file="config/genesis.json"
 log_format="plain"
