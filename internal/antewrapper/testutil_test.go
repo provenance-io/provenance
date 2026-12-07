@@ -95,6 +95,7 @@ func (s *AnteTestSuite) SetupTest(isCheckTx bool) {
 			SigGasConsumer:      ante.DefaultSigVerificationGasConsumer,
 			FlatFeesKeeper:      s.app.FlatFeesKeeper,
 			CircuitKeeper:       &s.app.CircuitKeeper,
+			FeeDenom:            pioconfig.GetProvConfig().FeeDenom,
 		},
 	)
 

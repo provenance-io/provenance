@@ -719,8 +719,8 @@ func (s *TestSuite) TestKeeper_FillBids() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("2fig,1plum")},
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("3fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("2fig,1plum")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("3fig")},
 				},
 			},
 			expMarkerCalls: MarkerCalls{
@@ -797,7 +797,7 @@ func (s *TestSuite) TestKeeper_FillBids() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("3fig,1plum,1prune")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("3fig,1plum,1prune")},
 				},
 			},
 			expMarkerCalls: MarkerCalls{
@@ -1601,8 +1601,8 @@ func (s *TestSuite) TestKeeper_FillAsks() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("2fig,2plum")},
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("3fig")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("2fig,2plum")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("3fig")},
 				},
 			},
 			expMarkerCalls: MarkerCalls{
@@ -1681,7 +1681,7 @@ func (s *TestSuite) TestKeeper_FillAsks() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr3, recipientModule: s.feeCollector, amt: s.coins("3fig,1prune")},
+					{senderAddr: s.marketAddr3, recipientModule: s.exchangeModule, amt: s.coins("3fig,1prune")},
 				},
 			},
 			expMarkerCalls: MarkerCalls{
@@ -1982,7 +1982,7 @@ func (s *TestSuite) TestKeeper_SettleOrders() {
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
 					{
 						senderAddr:      s.marketAddr1,
-						recipientModule: s.feeCollector,
+						recipientModule: s.exchangeModule,
 						amt:             s.coins("10fig,25grape"),
 					},
 				},
@@ -2332,7 +2332,7 @@ func (s *TestSuite) TestKeeper_SettleOrders() {
 					},
 				},
 				SendCoinsFromAccountToModule: []*SendCoinsFromAccountToModuleArgs{
-					{senderAddr: s.marketAddr1, recipientModule: s.feeCollector, amt: s.coins("2peach")},
+					{senderAddr: s.marketAddr1, recipientModule: s.exchangeModule, amt: s.coins("2peach")},
 				},
 			},
 			expMarkerCalls: MarkerCalls{

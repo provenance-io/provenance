@@ -8,6 +8,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
 	"github.com/provenance-io/provenance/x/marker/types"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
@@ -17,24 +18,20 @@ var _ banktypes.SendRestrictionFn = Keeper{}.SendRestrictionFn
 
 func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.AccAddress, amt sdk.Coins) (sdk.AccAddress, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
+	// No matter what, the fee collector and distribution modules can only receive nhash.
+	// Full-app simulations use SDK operations that pay fees in random denoms, so allow anything for sims.
+	if (toAddr.Equals(k.feeCollectorAddr) || toAddr.Equals(k.distModuleAddr)) && ctx.ChainID() != pioconfig.SimAppChainID {
+		// An empty amt is also allowed here.
+		for _, coin := range amt {
+			if coin.Denom != k.feeDenom {
+				return nil, fmt.Errorf("cannot send non-%s denom %s to the fee collector or distribution module account", k.feeDenom, coin.Denom)
+			}
+		}
+	}
+
 	// In some cases, it might not be possible to add a bypass to the context.
 	// If it's from either the Marker or IBC Transfer module accounts, assume proper validation has been done elsewhere.
 	if types.HasBypass(ctx) || fromAddr.Equals(k.markerModuleAddr) || fromAddr.Equals(k.ibcTransferModuleAddr) {
-		// But still don't let restricted denoms or nfts get sent to the fee collector.
-		if toAddr.Equals(k.feeCollectorAddr) {
-			for _, coin := range amt {
-				if coin.Denom == k.feeDenom {
-					continue
-				}
-				if metadatatypes.IsMetadataDenom(coin.Denom) {
-					return nil, fmt.Errorf("cannot send nft %s to the fee collector account", coin.Denom)
-				}
-				marker := k.GetMarkerByDenomOrNil(ctx, coin.Denom)
-				if marker != nil && marker.GetMarkerType() == types.MarkerType_RestrictedCoin {
-					return nil, fmt.Errorf("cannot send restricted denom %s to the fee collector", coin.Denom)
-				}
-			}
-		}
 		return toAddr, nil
 	}
 
@@ -133,11 +130,6 @@ func (k Keeper) validateSendDenom(ctx sdk.Context, fromAddr, toAddr sdk.AccAddre
 	// If there's no marker for the denom, or it's not a restricted marker, there's nothing more to do here.
 	if marker == nil || marker.GetMarkerType() != types.MarkerType_RestrictedCoin {
 		return nil
-	}
-
-	// We can't allow restricted coins to end up with the fee collector.
-	if toAddr.Equals(k.feeCollectorAddr) {
-		return fmt.Errorf("restricted denom %s cannot be sent to the fee collector", denom)
 	}
 
 	// If there's an admin that has transfer access, it's not a normal bank send and there's nothing more to do here.

@@ -527,12 +527,17 @@ func (k Keeper) ValidateWriteScope(
 		}
 	}
 
-	transferAgents, usedSigners, err := k.ValidateScopeValueOwnersSigners(ctx, existingVOAddrs, proposed.ValueOwnerAddress, msg)
+	transferAgents, voUsedSigners, err := k.ValidateScopeValueOwnersSigners(ctx, existingVOAddrs, proposed.ValueOwnerAddress, msg)
 	if err != nil {
 		return nil, err
 	}
 
-	usedSigners.AlsoUse(types.GetUsedSigners(validatedParties))
+	// A smart contract being the value owner does not allow it to vouch for any other signers (e.g. scope owners).
+	// So we only count it as used if the other signers aren't being used for anything.
+	usedSigners := types.GetUsedSigners(validatedParties)
+	if onlyChangeIsValueOwner || len(msg.GetSignerStrs()) == 1 {
+		usedSigners.AlsoUse(voUsedSigners)
+	}
 	if err = k.validateSmartContractSigners(ctx, usedSigners, msg); err != nil {
 		return nil, err
 	}
@@ -573,6 +578,11 @@ func (k Keeper) ValidateDeleteScope(ctx sdk.Context, msg *types.MsgDeleteScopeRe
 			if validatedParties, err = k.validateAllRequiredSigned(ctx, types.GetRequiredPartyAddresses(scope.Owners), msg); err != nil {
 				return nil, err
 			}
+			// Also include the optional owners so that any that signed (e.g. a smart contract
+			// with the PROVENANCE role) are considered when checking smart contract signers.
+			optParties := types.BuildPartyDetails(nil, scope.Owners)
+			associateSigners(optParties, NewSignersWrapper(msg.GetSignerStrs()))
+			validatedParties = append(validatedParties, optParties...)
 		} else {
 			if validatedParties, err = k.validateAllRequiredPartiesSigned(ctx, scope.Owners, scope.Owners, scopeSpec.PartiesInvolved, msg); err != nil {
 				return nil, err
@@ -591,12 +601,17 @@ func (k Keeper) ValidateDeleteScope(ctx sdk.Context, msg *types.MsgDeleteScopeRe
 		existingVOAddrs = append(existingVOAddrs, vo)
 	}
 
-	transferAgents, usedSigners, err := k.ValidateScopeValueOwnersSigners(ctx, existingVOAddrs, "", msg)
+	transferAgents, voUsedSigners, err := k.ValidateScopeValueOwnersSigners(ctx, existingVOAddrs, "", msg)
 	if err != nil {
 		return nil, err
 	}
 
-	usedSigners.AlsoUse(types.GetUsedSigners(validatedParties))
+	// A smart contract being the value owner does not allow it to vouch for any other signers (e.g. scope owners).
+	// So we only count it as used if there aren't any other signers.
+	usedSigners := types.GetUsedSigners(validatedParties)
+	if len(msg.GetSignerStrs()) == 1 {
+		usedSigners.AlsoUse(voUsedSigners)
+	}
 	err = k.validateSmartContractSigners(ctx, usedSigners, msg)
 	if err != nil {
 		return nil, err

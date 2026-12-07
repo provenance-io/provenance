@@ -13,6 +13,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	distributiontypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 
@@ -97,6 +98,8 @@ type Keeper struct {
 
 	feeCollectorAddr sdk.AccAddress
 
+	distModuleAddr sdk.AccAddress
+
 	// Used to transfer the ibc marker
 	ibcTransferServer types.IbcTransferMsgServer
 
@@ -154,6 +157,7 @@ func NewKeeper(
 		markerModuleAddr:      authtypes.NewModuleAddress(types.CoinPoolName),
 		ibcTransferModuleAddr: authtypes.NewModuleAddress(ibctypes.ModuleName),
 		feeCollectorAddr:      authtypes.NewModuleAddress(authtypes.FeeCollectorName),
+		distModuleAddr:        authtypes.NewModuleAddress(distributiontypes.ModuleName),
 		ibcTransferServer:     ibcTransferServer,
 		reqAttrBypassAddrs:    types.NewImmutableAccAddresses(reqAttrBypassAddrs),
 		groupChecker:          checker,

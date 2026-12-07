@@ -24,6 +24,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/simulation"
 
 	simappparams "github.com/provenance-io/provenance/app/params"
+	"github.com/provenance-io/provenance/internal/pioconfig"
+	internalrand "github.com/provenance-io/provenance/internal/rand"
 	"github.com/provenance-io/provenance/x/marker/keeper"
 	"github.com/provenance-io/provenance/x/marker/types"
 )
@@ -384,21 +386,22 @@ func Dispatch(
 	account := ak.GetAccount(ctx, from.Address)
 	spendable := bk.SpendableCoins(ctx, account.GetAddress())
 
-	fees, err := simtypes.RandomFees(r, ctx, spendable)
+	fees, err := internalrand.RandomFees(r, ctx, spendable)
 	if err != nil {
 		return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(msg), "unable to generate fees"), nil, err
 	}
 	// fund account with nhash for additional fees, if the account exists (100m stake)
 	if sdk.MsgTypeURL(msg) == "/provenance.marker.v1.MsgAddMarkerRequest" && ak.GetAccount(ctx, account.GetAddress()) != nil {
+		feeDenom := pioconfig.GetProvConfig().FeeDenom
 		err = testutil.FundAccount(ctx, bk, account.GetAddress(), sdk.NewCoins(sdk.Coin{
-			Denom:  "stake",
+			Denom:  feeDenom,
 			Amount: sdkmath.NewInt(100_000_000_000_000),
 		}))
 		if err != nil {
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(msg), "unable to fund account with additional fee"), nil, err
 		}
 		fees = fees.Add(sdk.Coin{
-			Denom:  "stake",
+			Denom:  feeDenom,
 			Amount: sdkmath.NewInt(100_000_000_000_000),
 		})
 	}
@@ -612,7 +615,7 @@ func SendGovMsg(args *SendGovMsgArgs) (bool, simtypes.OperationMsg, error) {
 		ModuleName:      types.ModuleName,
 	}
 
-	opMsg, _, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+	opMsg, _, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 	if opMsg.Comment == "" {
 		opMsg.Comment = args.Comment
 	}
@@ -642,7 +645,7 @@ func OperationMsgVote(args *WeightedOpsArgs, voter simtypes.Account, govPropID u
 			ModuleName:      types.ModuleName,
 		}
 
-		opMsg, fops, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+		opMsg, fops, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 		if opMsg.Comment == "" {
 			opMsg.Comment = comment
 		}

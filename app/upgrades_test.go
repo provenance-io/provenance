@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -24,10 +25,13 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/provenance-io/provenance/internal"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
+	"github.com/provenance-io/provenance/x/exchange"
 	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
@@ -1046,6 +1050,7 @@ func (s *UpgradeTestSuite) TestHibiscusRC1() {
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
 		"INF Deleting sessions without a scope. module=baseapp",
+		"INF Creating exchange module account. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus-rc1", expInLog, nil)
 }
@@ -1060,6 +1065,9 @@ func (s *UpgradeTestSuite) TestHibiscus() {
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
 		"INF Deleting sessions without a scope. module=baseapp",
+		"INF Creating exchange module account. module=baseapp",
+		"INF Preparing affected accounts for recovery. module=baseapp",
+		"INF Unsanctioning accounts. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus", expInLog, nil)
 }
@@ -1235,5 +1243,344 @@ func (s *UpgradeTestSuite) TestFixFeegrantRevokeList() {
 		if s.Assert().NoError(err, "[%d]: GetAllowance", i) {
 			s.Assert().Equal(g.allowance, actual, "[%d]: GetAllowance", i)
 		}
+	}
+}
+
+func (s *UpgradeTestSuite) TestCreateExchangeModuleAccount() {
+	addr := authtypes.NewModuleAddress(exchange.ModuleName)
+	balance := sdk.NewCoins(sdk.NewInt64Coin("banana", 99))
+
+	tests := []struct {
+		name   string
+		setup  func(ctx sdk.Context) sdk.AccountI
+		expLog string
+		expSeq uint64
+	}{
+		{
+			name:   "no account",
+			setup:  func(_ sdk.Context) sdk.AccountI { return nil },
+			expLog: "INF Exchange module account created. module=baseapp",
+		},
+		{
+			name: "already a module account",
+			setup: func(ctx sdk.Context) sdk.AccountI {
+				return s.app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName)
+			},
+			expLog: "INF Exchange module account already exists. module=baseapp",
+		},
+		{
+			name: "base account with funds",
+			setup: func(ctx sdk.Context) sdk.AccountI {
+				acct := s.app.AccountKeeper.NewAccountWithAddress(ctx, addr)
+				s.Require().NoError(acct.SetSequence(3), "SetSequence")
+				s.app.AccountKeeper.SetAccount(ctx, acct)
+				// The address is now blocked, so fund another account and send directly (as could have happened pre-upgrade).
+				funder := sdk.AccAddress("funder______________")
+				s.Require().NoError(testutil.FundAccount(ctx, s.app.BankKeeper, funder, balance), "FundAccount")
+				s.Require().NoError(s.app.BankKeeper.SendCoins(ctx, funder, addr, balance), "SendCoins")
+				return acct
+			},
+			expLog: fmt.Sprintf("INF Converting existing *types.BaseAccount at %s into the exchange module account. module=baseapp", addr),
+			expSeq: 3,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx, _ := s.ctx.CacheContext()
+			if existing := s.app.AccountKeeper.GetAccount(ctx, addr); existing != nil {
+				s.app.AccountKeeper.RemoveAccount(ctx, existing)
+			}
+			orig := tc.setup(ctx)
+			origBal := s.app.BankKeeper.GetAllBalances(ctx, addr)
+
+			expInLog := []string{
+				"INF Creating exchange module account. module=baseapp",
+				tc.expLog,
+				"INF Done creating exchange module account. module=baseapp",
+			}
+			s.ExecuteAndAssertLogs(func() { createExchangeModuleAccount(ctx, s.app) }, expInLog, nil, true, "createExchangeModuleAccount")
+
+			acct := s.app.AccountKeeper.GetAccount(ctx, addr)
+			s.Require().NotNil(acct, "account after")
+			macc, ok := acct.(sdk.ModuleAccountI)
+			s.Require().True(ok, "account type %T is a ModuleAccountI", acct)
+			s.Assert().Equal(exchange.ModuleName, macc.GetName(), "module account name")
+			s.Assert().Empty(macc.GetPermissions(), "module account permissions")
+			s.Assert().Nil(macc.GetPubKey(), "module account pubkey")
+			if orig != nil {
+				s.Assert().Equal(orig.GetAccountNumber(), macc.GetAccountNumber(), "account number")
+			}
+			s.Assert().Equal(tc.expSeq, macc.GetSequence(), "sequence")
+			s.Assert().Equal(origBal.String(), s.app.BankKeeper.GetAllBalances(ctx, addr).String(), "balance")
+
+			// The bank keeper must now be able to send to it without panicking.
+			s.Assert().NotPanics(func() {
+				s.app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName)
+			}, "GetModuleAccount after")
+		})
+	}
+}
+
+func (s *UpgradeTestSuite) TestPrepareAffectedAccountsForRecovery() {
+	bondDenom, err := s.app.StakingKeeper.BondDenom(s.ctx)
+	s.Require().NoError(err, "BondDenom")
+	delCoin := sdk.NewInt64Coin(bondDenom, 10_000)
+	delShares := sdkmath.LegacyNewDec(delCoin.Amount.Int64())
+
+	// Only allow one unbonding entry per delegator/validator so we can make an undelegation fail.
+	params, err := s.app.StakingKeeper.GetParams(s.ctx)
+	s.Require().NoError(err, "GetParams")
+	params.MaxEntries = 1
+	s.Require().NoError(s.app.StakingKeeper.SetParams(s.ctx, params), "SetParams")
+
+	val1 := s.GetOperatorAddr(s.CreateUnbondedValidator(s.startTime, stakingtypes.Unbonded))
+	val2 := s.GetOperatorAddr(s.CreateUnbondedValidator(s.startTime, stakingtypes.Unbonded))
+	val3 := s.GetOperatorAddr(s.CreateUnbondedValidator(s.startTime, stakingtypes.Unbonded))
+
+	// addrStaked has two delegations and some rewards to claim.
+	addrStaked := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000_000))
+	s.DelegateToValidator(val1, addrStaked, delCoin)
+	s.DelegateToValidator(val2, addrStaked, delCoin)
+
+	// addrAlready is already sanctioned, and still has a delegation.
+	addrAlready := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000_000))
+	s.DelegateToValidator(val1, addrAlready, delCoin)
+	s.Require().NoError(s.app.SanctionKeeper.SanctionAddresses(s.ctx, addrAlready), "SanctionAddresses(addrAlready)")
+
+	// Rewards aren't paid for a delegation made in the same block, so move to the next block.
+	s.ctx = s.ctx.WithBlockHeight(s.ctx.BlockHeight() + 1)
+	// Only the fee denom can be sent to the distribution module, so the rewards are in that denom.
+	rewardDenom := pioconfig.GetProvConfig().FeeDenom
+	rewards := sdk.NewCoins(sdk.NewInt64Coin(rewardDenom, 1_000))
+	s.Require().NoError(testutil.FundModuleAccount(s.ctx, s.app.BankKeeper, distrtypes.ModuleName, rewards), "FundModuleAccount")
+	val2I, err := s.app.StakingKeeper.GetValidator(s.ctx, val2)
+	s.Require().NoError(err, "GetValidator(val2)")
+	s.Require().NoError(s.app.DistrKeeper.AllocateTokensToValidator(s.ctx, val2I, sdk.NewDecCoinsFromCoins(rewards...)), "AllocateTokensToValidator")
+
+	// Someone else set addrStaked's rewards withdraw address. The rewards should still go to addrStaked.
+	otherAddr := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1))
+	s.Require().NoError(s.app.DistrKeeper.SetWithdrawAddr(s.ctx, addrStaked, otherAddr), "SetWithdrawAddr(addrStaked, otherAddr)")
+
+	// addrNoStake has nothing delegated (most of the accounts).
+	addrNoStake := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000))
+
+	// addrTemp only has a temporary sanction (from a gov proposal); it should become permanent.
+	addrTemp := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000))
+	s.Require().NoError(s.app.SanctionKeeper.AddTemporarySanction(s.ctx, 7, addrTemp), "AddTemporarySanction(addrTemp)")
+
+	// addrFails already has an unbonding entry with val3, so undelegating the rest will fail. It still gets sanctioned.
+	addrFails := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000_000))
+	s.DelegateToValidator(val3, addrFails, delCoin)
+	_, _, err = s.app.StakingKeeper.Undelegate(s.ctx, addrFails, val3, sdkmath.LegacyNewDec(100))
+	s.Require().NoError(err, "Setup: Undelegate(addrFails, val3)")
+
+	// addrModule is a module account, which can't be sanctioned.
+	addrModule := authtypes.NewModuleAddress(distrtypes.ModuleName)
+
+	// addrLast is after the failures, to show that processing keeps going.
+	addrLast := s.CreateAndFundAccount(sdk.NewInt64Coin(bondDenom, 1_000_000))
+	s.DelegateToValidator(val2, addrLast, delCoin)
+
+	otherBalBefore := s.app.BankKeeper.GetBalance(s.ctx, otherAddr, rewardDenom)
+	stakedBalBefore := s.app.BankKeeper.GetBalance(s.ctx, addrStaked, rewardDenom)
+	lastBalBefore := s.app.BankKeeper.GetBalance(s.ctx, addrLast, bondDenom)
+
+	addrs := []sdk.AccAddress{addrStaked, addrAlready, addrNoStake, addrTemp, addrFails, addrModule, addrLast}
+	em := sdk.NewEventManager()
+	s.ctx = s.ctx.WithEventManager(em)
+	runner := func() {
+		prepareAffectedAccountsForRecovery(s.ctx, s.app, addrs)
+	}
+	expInLog := []string{
+		"INF Preparing affected accounts for recovery. module=baseapp",
+		"INF Identified 7 affected accounts. module=baseapp",
+		fmt.Sprintf("INF Reset the rewards withdraw address for %s (was %s). module=baseapp", addrStaked, otherAddr),
+		fmt.Sprintf("INF Sanctioned %s. module=baseapp", addrStaked),
+		fmt.Sprintf("INF Account %s is already sanctioned. module=baseapp", addrAlready),
+		fmt.Sprintf("INF Account %s does not have any delegations. module=baseapp", addrNoStake),
+		fmt.Sprintf("INF Sanctioned %s. module=baseapp", addrNoStake),
+		fmt.Sprintf("INF Sanctioned %s. module=baseapp", addrTemp),
+		fmt.Sprintf("ERR Failed to undelegate %s from validator %s: too many unbonding delegation entries for (delegator, validator) tuple. module=baseapp", addrFails, val3),
+		fmt.Sprintf("INF Sanctioned %s. module=baseapp", addrFails),
+		fmt.Sprintf("ERR Failed to sanction %s: %s: address cannot be sanctioned. module=baseapp", addrModule, addrModule),
+		fmt.Sprintf("INF Sanctioned %s. module=baseapp", addrLast),
+		"INF Done preparing affected accounts for recovery. Delegations undelegated: 4. Accounts sanctioned: 5. module=baseapp",
+	}
+	s.ExecuteAndAssertLogs(runner, expInLog, nil, true, "prepareAffectedAccountsForRecovery")
+
+	// An unbond event is emitted for each successful undelegation (and not for the one that failed).
+	stakingParams, err := s.app.StakingKeeper.GetParams(s.ctx)
+	s.Require().NoError(err, "GetParams")
+	completionTime := s.ctx.BlockTime().Add(stakingParams.UnbondingTime).Format(time.RFC3339)
+	unbondEvent := func(delAddr sdk.AccAddress, valAddr sdk.ValAddress) sdk.Event {
+		return sdk.NewEvent(
+			stakingtypes.EventTypeUnbond,
+			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, valAddr.String()),
+			sdk.NewAttribute(stakingtypes.AttributeKeyDelegator, delAddr.String()),
+			sdk.NewAttribute(sdk.AttributeKeyAmount, delCoin.String()),
+			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime),
+		)
+	}
+	expUnbondEvents := sdk.Events{
+		unbondEvent(addrStaked, val1),
+		unbondEvent(addrStaked, val2),
+		unbondEvent(addrAlready, val1),
+		unbondEvent(addrLast, val2),
+	}
+	var actUnbondEvents sdk.Events
+	for _, event := range em.Events() {
+		if event.Type == stakingtypes.EventTypeUnbond {
+			actUnbondEvents = append(actUnbondEvents, event)
+		}
+	}
+	// The order of an account's delegations depends on the validator addresses (which are random here), so ignore order.
+	s.Assert().ElementsMatch(expUnbondEvents, actUnbondEvents, "unbond events")
+
+	getDelegations := func(addr sdk.AccAddress) []stakingtypes.Delegation {
+		rv, err := s.app.StakingKeeper.GetDelegatorDelegations(s.ctx, addr, 100)
+		s.Require().NoError(err, "GetDelegatorDelegations(%s)", addr)
+		return rv
+	}
+	getUnbonding := func(addr sdk.AccAddress, val sdk.ValAddress) sdkmath.Int {
+		ubd, err := s.app.StakingKeeper.GetUnbondingDelegation(s.ctx, addr, val)
+		s.Require().NoError(err, "GetUnbondingDelegation(%s, %s)", addr, val)
+		rv := sdkmath.ZeroInt()
+		for _, entry := range ubd.Entries {
+			rv = rv.Add(entry.Balance)
+		}
+		return rv
+	}
+	hasTempEntry := func(addr sdk.AccAddress) bool {
+		found := false
+		s.app.SanctionKeeper.IterateTemporaryEntries(s.ctx, addr, func(_ sdk.AccAddress, _ uint64, _ bool) bool {
+			found = true
+			return true
+		})
+		return found
+	}
+
+	// addrStaked: both delegations are unbonding, the rewards went to addrStaked (not otherAddr),
+	// addrStaked is now its own rewards withdraw address, and it is sanctioned.
+	s.Assert().Empty(getDelegations(addrStaked), "addrStaked delegations")
+	s.Assert().Equal(delCoin.Amount, getUnbonding(addrStaked, val1), "addrStaked unbonding from val1")
+	s.Assert().Equal(delCoin.Amount, getUnbonding(addrStaked, val2), "addrStaked unbonding from val2")
+	s.Assert().Equal(stakedBalBefore.Add(rewards[0]).String(), s.app.BankKeeper.GetBalance(s.ctx, addrStaked, rewardDenom).String(),
+		"addrStaked balance (should include the rewards)")
+	s.Assert().Equal(otherBalBefore.String(), s.app.BankKeeper.GetBalance(s.ctx, otherAddr, rewardDenom).String(),
+		"otherAddr balance (should not get the rewards)")
+	stakedWithdrawAddr, err := s.app.DistrKeeper.GetDelegatorWithdrawAddr(s.ctx, addrStaked)
+	s.Require().NoError(err, "GetDelegatorWithdrawAddr(addrStaked)")
+	s.Assert().Equal(addrStaked.String(), stakedWithdrawAddr.String(), "addrStaked withdraw address after")
+
+	// addrAlready: being sanctioned does not stop the undelegation.
+	s.Assert().Empty(getDelegations(addrAlready), "addrAlready delegations")
+	s.Assert().Equal(delCoin.Amount, getUnbonding(addrAlready, val1), "addrAlready unbonding from val1")
+
+	// addrTemp: the temporary sanction is now permanent.
+	s.Assert().False(hasTempEntry(addrTemp), "addrTemp has temporary sanction entries")
+
+	// addrFails: the undelegation failed, so its delegation is unchanged.
+	if failDels := getDelegations(addrFails); s.Assert().Len(failDels, 1, "addrFails delegations") {
+		s.Assert().Equal(delShares.Sub(sdkmath.LegacyNewDec(100)), failDels[0].Shares, "addrFails delegation shares")
+	}
+
+	// addrModule: can't be sanctioned.
+	s.Assert().False(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrModule), "addrModule is sanctioned")
+
+	// addrLast: still processed after the failures.
+	s.Assert().Empty(getDelegations(addrLast), "addrLast delegations")
+	s.Assert().Equal(delCoin.Amount, getUnbonding(addrLast, val2), "addrLast unbonding from val2")
+
+	for _, addr := range []sdk.AccAddress{addrStaked, addrAlready, addrNoStake, addrTemp, addrFails, addrLast} {
+		s.Assert().True(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addr), "%s is sanctioned", addr)
+	}
+
+	// When the unbonding finishes, the funds still get back to the (now sanctioned) account.
+	sParams, err := s.app.StakingKeeper.GetParams(s.ctx)
+	s.Require().NoError(err, "GetParams")
+	s.ctx = s.ctx.WithBlockTime(s.ctx.BlockTime().Add(sParams.UnbondingTime + time.Second))
+	_, err = s.app.StakingKeeper.CompleteUnbonding(s.ctx, addrLast, val2)
+	s.Require().NoError(err, "CompleteUnbonding(addrLast, val2)")
+	s.Assert().Equal(lastBalBefore.Add(delCoin).String(), s.app.BankKeeper.GetBalance(s.ctx, addrLast, bondDenom).String(),
+		"addrLast balance after the unbonding completes")
+}
+func (s *UpgradeTestSuite) TestGetAffectedAccountsForRecovery() {
+	// The test app does not use the mainnet "pb" HRP, so none of them should be returned here.
+	s.Assert().Empty(getAffectedAccountsForRecovery(), "getAffectedAccountsForRecovery")
+}
+
+func TestAffectedAccounts(t *testing.T) {
+	assert.Len(t, affectedAccounts, 130, "affectedAccounts")
+	seen := make(map[string]int)
+	for i, str := range affectedAccounts {
+		addr, err := sdk.GetFromBech32(str, "pb")
+		if assert.NoError(t, err, "[%d]: GetFromBech32(%q, \"pb\")", i, str) {
+			assert.Len(t, addr, 20, "[%d]: %q address bytes", i, str)
+		}
+		if j, dup := seen[str]; dup {
+			t.Errorf("[%d]: %q is a duplicate of [%d]", i, str, j)
+		}
+		seen[str] = i
+	}
+}
+
+func (s *UpgradeTestSuite) TestUnsanctionAccounts() {
+	newAddr := func() sdk.AccAddress { return sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address()) }
+
+	// addrPerm is permanently sanctioned.
+	addrPerm := newAddr()
+	s.Require().NoError(s.app.SanctionKeeper.SanctionAddresses(s.ctx, addrPerm), "SanctionAddresses(addrPerm)")
+	// addrTemp only has a temporary sanction (from a gov proposal).
+	addrTemp := newAddr()
+	s.Require().NoError(s.app.SanctionKeeper.AddTemporarySanction(s.ctx, 3, addrTemp), "AddTemporarySanction(addrTemp)")
+	// addrNot is not sanctioned.
+	addrNot := newAddr()
+	// addrOther is sanctioned but not in the list, so it should stay sanctioned.
+	addrOther := newAddr()
+	s.Require().NoError(s.app.SanctionKeeper.SanctionAddresses(s.ctx, addrOther), "SanctionAddresses(addrOther)")
+
+	hasTempEntry := func(addr sdk.AccAddress) bool {
+		found := false
+		s.app.SanctionKeeper.IterateTemporaryEntries(s.ctx, addr, func(_ sdk.AccAddress, _ uint64, _ bool) bool {
+			found = true
+			return true
+		})
+		return found
+	}
+
+	runner := func() {
+		unsanctionAccounts(s.ctx, s.app, []sdk.AccAddress{addrPerm, addrTemp, addrNot})
+	}
+	expInLog := []string{
+		"INF Unsanctioning accounts. module=baseapp",
+		"INF Identified 3 accounts to unsanction. module=baseapp",
+		fmt.Sprintf("INF Unsanctioned %s. module=baseapp", addrPerm),
+		fmt.Sprintf("INF Unsanctioned %s. module=baseapp", addrTemp),
+		fmt.Sprintf("INF Account %s is not sanctioned. module=baseapp", addrNot),
+		"INF Done unsanctioning accounts. Accounts unsanctioned: 2. module=baseapp",
+	}
+	s.ExecuteAndAssertLogs(runner, expInLog, nil, true, "unsanctionAccounts")
+
+	s.Assert().False(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrPerm), "addrPerm is sanctioned")
+	s.Assert().False(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrTemp), "addrTemp is sanctioned")
+	s.Assert().False(hasTempEntry(addrTemp), "addrTemp has temporary sanction entries")
+	s.Assert().False(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrNot), "addrNot is sanctioned")
+	s.Assert().True(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrOther), "addrOther is sanctioned")
+}
+
+func (s *UpgradeTestSuite) TestGetAccountsToUnsanction() {
+	// The test app does not use the mainnet "pb" HRP, so none of them should be returned here.
+	s.Assert().Empty(getAccountsToUnsanction(), "getAccountsToUnsanction()")
+}
+
+func TestAccountsToUnsanction(t *testing.T) {
+	assert.Len(t, accountsToUnsanction, 1, "accountsToUnsanction")
+	for i, str := range accountsToUnsanction {
+		addr, err := sdk.GetFromBech32(str, "pb")
+		if assert.NoError(t, err, "[%d]: GetFromBech32(%q, \"pb\")", i, str) {
+			assert.Len(t, addr, 20, "[%d]: %q address bytes", i, str)
+		}
+		assert.NotContains(t, affectedAccounts, str, "[%d]: %q is also in affectedAccounts", i, str)
 	}
 }

@@ -3347,6 +3347,7 @@ func TestReqAttrBypassAddrs(t *testing.T) {
 		distrtypes.ModuleName,
 		stakingtypes.BondedPoolName,
 		stakingtypes.NotBondedPoolName,
+		exchange.ModuleName,
 	}
 
 	incByte := func(b byte) byte {
@@ -3964,4 +3965,65 @@ func TestIbcTransferCoinAddsToEscrowPerms(t *testing.T) {
 	require.Error(t, err, "IbcTransferCoin without a channel")
 	assert.Equal(t, types.AccessList{types.Access_Deposit, types.Access_Transfer},
 		app.MarkerKeeper.GetAccess(ctx, mac.GetAddress(), escrow), "escrow access after IbcTransferCoin")
+}
+
+func TestIbcTransferCoinAuthzAllowList(t *testing.T) {
+	granter := testUserAddress("granter")
+	grantee := testUserAddress("grantee")
+	receiver := testUserAddress("receiver")
+	denom := "ibcauthztest"
+	coin := sdk.NewInt64Coin(denom, 1)
+
+	tests := []struct {
+		name      string
+		grant     *types.MarkerTransferAuthorization
+		expErr    string
+		expEscrow types.AccessList
+	}{
+		{
+			name:   "no grant",
+			grant:  nil,
+			expErr: "has not been granted authority",
+		},
+		{
+			name:   "grant with allow list containing receiver",
+			grant:  types.NewMarkerTransferAuthorization(sdk.NewCoins(sdk.NewInt64Coin(denom, 10)), []sdk.AccAddress{receiver}),
+			expErr: "using a grant with an allow list",
+		},
+		{
+			name:  "grant without allow list",
+			grant: types.NewMarkerTransferAuthorization(sdk.NewCoins(sdk.NewInt64Coin(denom, 10)), nil),
+			// Authz passes, so the escrow's permissions get updated. The transfer itself then fails (there's no channel).
+			expEscrow: types.AccessList{types.Access_Transfer},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := simapp.Setup(t)
+			ctx := app.BaseApp.NewContext(false)
+
+			mac := types.NewEmptyMarkerAccount(denom, grantee.String(),
+				[]types.AccessGrant{*types.NewAccessGrant(grantee, []types.Access{types.Access_Admin, types.Access_Transfer})})
+			mac.MarkerType = types.MarkerType_RestrictedCoin
+			require.NoError(t, app.MarkerKeeper.AddMarkerAccount(ctx, mac), "AddMarkerAccount")
+
+			if tc.grant != nil {
+				exp := ctx.BlockTime().Add(time.Hour)
+				require.NoError(t, app.AuthzKeeper.SaveGrant(ctx, grantee, granter, tc.grant, &exp), "SaveGrant")
+			}
+
+			err := app.MarkerKeeper.IbcTransferCoin(ctx, "transfer", "channel-0", coin,
+				granter, grantee, receiver.String(), clienttypes.NewHeight(1, 1000), 0, "")
+			require.Error(t, err, "IbcTransferCoin")
+			if len(tc.expErr) > 0 {
+				assert.ErrorContains(t, err, tc.expErr, "IbcTransferCoin error")
+			} else {
+				assert.NotContains(t, err.Error(), "allow list", "IbcTransferCoin error")
+			}
+
+			escrow := ibctransfertypes.GetEscrowAddress("transfer", "channel-0")
+			assert.Equal(t, tc.expEscrow, app.MarkerKeeper.GetAccess(ctx, mac.GetAddress(), escrow), "escrow access")
+		})
+	}
 }
