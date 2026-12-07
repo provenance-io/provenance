@@ -35,7 +35,7 @@ type consKeyRotation struct {
 
 // consKeyRotations is keyed by chain id.
 //
-// TODO: PLACEHOLDER entries. Every value below is a SHA-256 of a label, so no
+// TODO: the mainnet entries are PLACEHOLDERS. Each value is a SHA-256 of a label, so no
 // validator matches and each entry is skipped at upgrade time. Replace them
 // with the real operators and keys before this is released.
 var consKeyRotations = map[string][]consKeyRotation{
@@ -53,9 +53,9 @@ var consKeyRotations = map[string][]consKeyRotation{
 	},
 	"pio-testnet-1": {
 		{
-			Operator:  "tpvaloper1zx5esd3smmrwl9zzmuaauerf8maqw7sgf6wf5e",
-			OldPubKey: "KgkPlQohEYt4VyPlbX3SixwsTgE+uoOx9+1FDs9+nZ0=",
-			NewPubKey: "+4R1twzzXwjqG1jjBQFHSeL/XEw9+vWlCJzgv74+UOI=",
+			Operator:  "tpvaloper1as6nc0xwkn3423gykrlk629lmlslymyz6h4lk3",
+			OldPubKey: "8YX7PINaWkJetmEJOClXKA26gibXYoUfU6b0E/LNLVg=",
+			NewPubKey: "Pl9+KueklT3oWBWoYEAdQdq0IFV6mEsk5/7iRbv8hvY=",
 		},
 	},
 }
