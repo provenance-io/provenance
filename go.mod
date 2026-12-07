@@ -19,7 +19,7 @@ require (
 	cosmossdk.io/x/upgrade v0.2.0
 	github.com/CosmWasm/wasmd v0.61.15
 	github.com/CosmWasm/wasmvm/v3 v3.0.9
-	github.com/cometbft/cometbft v0.38.23
+	github.com/cometbft/cometbft v0.38.26
 	github.com/cometbft/cometbft-db v0.15.0
 	github.com/cosmos/cosmos-db v1.1.3
 	github.com/cosmos/cosmos-proto v1.0.0-beta.5
@@ -146,6 +146,7 @@ require (
 	github.com/ckaznocha/intrange v0.3.1 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/cloudwego/base64x v0.1.6 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/cockroachdb/apd/v2 v2.0.2 // indirect
@@ -424,7 +425,7 @@ require (
 
 replace (
 	// This can be removed once we bump the SDK to v0.54 or greater.
-	cosmossdk.io/x/feegrant => github.com/provenance-io/cosmos-sdk/x/feegrant v0.2.0-pio-1
+	cosmossdk.io/x/feegrant => github.com/provenance-io/cosmos-sdk/x/feegrant v0.2.0-pio-2
 
 	// Use cosmos fork of keyring (because the SDK does).
 	github.com/99designs/keyring => github.com/cosmos/keyring v1.2.0
@@ -432,7 +433,7 @@ replace (
 	// This is required for https://github.com/provenance-io/provenance/issues/1414
 	github.com/CosmWasm/wasmd => github.com/provenance-io/wasmd v0.61.15-pio-1
 
-	github.com/cosmos/cosmos-sdk => github.com/provenance-io/cosmos-sdk v0.53.8-pio-2
+	github.com/cosmos/cosmos-sdk => github.com/provenance-io/cosmos-sdk v0.53.9-pio-1
 
 	// Replace iavl to fix the prune command. This can be removed once upstream is off v1.2.2
 	github.com/cosmos/iavl => github.com/cosmos/iavl v1.2.6
