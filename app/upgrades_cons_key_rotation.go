@@ -24,6 +24,8 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
 
+// TODO: Delete this file when removing the hibiscus upgrade.
+
 // consKeyRotation is one table entry. Pubkeys are base64 ed25519, as in `provenanced tendermint show-validator`.
 type consKeyRotation struct {
 	Operator  string // valoper bech32

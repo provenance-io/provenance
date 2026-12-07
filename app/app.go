@@ -301,6 +301,7 @@ type App struct {
 	// module configurator
 	configurator module.Configurator
 
+	// TODO: Remove these two fields when removing the hibiscus upgrade.
 	// consKeyRotationsApplied is set by the upgrade handler for EndBlocker of the same block (consKeyRotationsHeight).
 	consKeyRotationsApplied []appliedConsKeyRotation
 	consKeyRotationsHeight  int64
@@ -1144,6 +1145,7 @@ func shouldFilterEvent(e abci.Event) bool {
 
 // EndBlocker application updates every end block
 func (app *App) EndBlocker(ctx sdk.Context) (sdk.EndBlock, error) {
+	// TODO: Revert this when removing the hibiscus upgrade.
 	rv, err := app.mm.EndBlock(ctx)
 	if err != nil {
 		return rv, err
