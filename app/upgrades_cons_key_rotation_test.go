@@ -32,6 +32,8 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+
+	"github.com/provenance-io/provenance/internal/pioconfig"
 )
 
 const consKeyRotationTestChainID = "cons-key-rotation-test"
@@ -1446,6 +1448,9 @@ func driveRotationUpgrade(t *testing.T,
 	require.NoError(t, err, "GetDoneHeight")
 	require.Equal(t, H, doneHeight, "hibiscus done height")
 	r.rewardsAtH = c.outstandingRewards(vals[:2])
+	// The test genesis has no inflation, so block H+1 needs collected fees to have rewards to allocate.
+	fees := sdk.NewCoins(sdk.NewInt64Coin(pioconfig.GetProvConfig().FeeDenom, 1_000_000))
+	require.NoError(t, testutil.FundModuleAccount(c.ctx(), c.app.BankKeeper, authtypes.FeeCollectorName, fees), "FundModuleAccount(fee collector)")
 	c.finalize(misbehavior(c, H+1, vals))
 	r.rewardsAtH1 = c.outstandingRewards(vals[:2])
 	c.finalize(misbehavior(c, H+2, vals))
@@ -1463,7 +1468,8 @@ func (r *rotationUpgradeResult) assertCommon(t *testing.T) {
 	}, r.updatesAtH, "validator updates in block H")
 	for _, v := range r.vals[:2] {
 		op := v.op.String()
-		assert.True(t, r.rewardsAtH1[op].AmountOf(sdk.DefaultBondDenom).GT(r.rewardsAtH[op].AmountOf(sdk.DefaultBondDenom)),
+		feeDenom := pioconfig.GetProvConfig().FeeDenom
+		assert.True(t, r.rewardsAtH1[op].AmountOf(feeDenom).GT(r.rewardsAtH[op].AmountOf(feeDenom)),
 			"validator %s outstanding rewards in H+1: before %s, after %s", op, r.rewardsAtH[op], r.rewardsAtH1[op])
 	}
 }
