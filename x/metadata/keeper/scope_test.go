@@ -1900,6 +1900,14 @@ func (s *ScopeKeeperTestSuite) TestValidateWriteScope() {
 			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
 			expAddrs: []sdk.AccAddress{s.user1Addr, s.user3Addr},
 		},
+		{
+			name:     "smart contract value owner cannot vouch for owner without authz when changing owners",
+			existing: ns(scopeID, scopeSpecID, ownerPartyList(s.user1), nil, s.scUser),
+			proposed: *ns(scopeID, scopeSpecID, ownerPartyList(s.user2), nil, s.user2),
+			signers:  []string{s.scUser, s.user1},
+			authzK:   NewMockAuthzKeeper(), // So that there's no authz grants involved.
+			errorMsg: "smart contract signer " + s.scUser + " is not authorized",
+		},
 	}
 
 	for _, tc := range cases {
@@ -2033,6 +2041,14 @@ func (s *ScopeKeeperTestSuite) TestValidateDeleteScope() {
 		RequirePartyRollup: true,
 	}
 	s.Require().NoError(s.app.MetadataKeeper.SetScope(ctx, scopeUserValueOwnerWithSC), "SetScope(scopeUserValueOwnerWithSC)")
+
+	scopeSCOnlyValueOwner := types.Scope{
+		ScopeId:           types.ScopeMetadataAddress(uuid.New()),
+		SpecificationId:   types.ScopeSpecMetadataAddress(uuid.New()),
+		Owners:            ownerPartyList(s.user1),
+		ValueOwnerAddress: s.scUser,
+	}
+	s.Require().NoError(s.app.MetadataKeeper.SetScope(ctx, scopeSCOnlyValueOwner), "SetScope(scopeSCOnlyValueOwner)")
 
 	scopeSpec := types.ScopeSpecification{
 		SpecificationId: types.ScopeSpecMetadataAddress(uuid.New()),
@@ -2287,6 +2303,12 @@ func (s *ScopeKeeperTestSuite) TestValidateDeleteScope() {
 			scope:    scopeSCValueOwner,
 			signers:  []string{s.scUser, s.user1},
 			expAddrs: []sdk.AccAddress{s.scUserAddr}, // Just the first signers since it's sc.
+		},
+		{
+			name:    "first signer is smart contract value owner but not an owner",
+			scope:   scopeSCOnlyValueOwner,
+			signers: []string{s.scUser, s.user1},
+			expErr:  "smart contract signer " + s.scUser + " is not authorized",
 		},
 	}
 

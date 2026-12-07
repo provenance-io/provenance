@@ -1021,6 +1021,24 @@ func (s *MsgServerTestSuite) TestDeleteScope() {
 			expErr: "missing signature from existing value owner \"" + otherAddr2.String() + "\": invalid request",
 		},
 		{
+			name: "smart contract value owner without authz from scope owner",
+			setup: func(ctx sdk.Context) {
+				scope := types.Scope{
+					ScopeId:           s.scopeID(9),
+					SpecificationId:   s.scopeSpecID(9),
+					Owners:            ownerPartyList(scopeOwnerAddr.String()),
+					ValueOwnerAddress: scUserAddr.String(),
+				}
+				err := s.app.MetadataKeeper.SetScope(ctx, scope)
+				s.Require().NoError(err, "SetScope")
+			},
+			msg: types.MsgDeleteScopeRequest{
+				ScopeId: s.scopeID(9),
+				Signers: []string{scUserAddr.String(), scopeOwnerAddr.String()},
+			},
+			expErr: "smart contract signer " + scUserAddr.String() + " is not authorized: invalid request",
+		},
+		{
 			name: "not signed by value owner",
 			setup: func(ctx sdk.Context) {
 				scope := types.Scope{

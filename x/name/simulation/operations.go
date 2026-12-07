@@ -145,7 +145,7 @@ func Dispatch(
 	account := ak.GetAccount(ctx, from.Address)
 	spendable := bk.SpendableCoins(ctx, account.GetAddress())
 
-	fees, err := simtypes.RandomFees(r, ctx, spendable)
+	fees, err := internalrand.RandomFees(r, ctx, spendable)
 	if err != nil {
 		return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(msg), "unable to generate fees"), nil, err
 	}

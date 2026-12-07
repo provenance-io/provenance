@@ -524,7 +524,7 @@ func (s *CmdTestSuite) TestCmdTxMarketCommitmentSettle() {
 			},
 			args: []string{"market-settle-commitments", "--from", s.addr1.String()},
 			expInRawLog: []string{
-				"fee required: \"82nhash\"",
+				"fee required: \"" + s.feeCoins(82).String() + "\"",
 				"fee provided: \"10stake\"",
 				"insufficient fee",
 			},
@@ -1188,8 +1188,8 @@ func (s *CmdTestSuite) TestCmdTxCreatePayment() {
 			},
 			addedFees: s.feeCoins(exchange.DefaultFeeCreatePaymentFlatAmount / 2),
 			expInRawLog: []string{
-				"fee required: \"10000000000nhash\"",
-				"fee provided: \"5000000000nhash,10stake\"",
+				"fee required: \"" + s.feeCoins(exchange.DefaultFeeCreatePaymentFlatAmount).String() + "\"",
+				"fee provided: \"" + s.feeCoins(exchange.DefaultFeeCreatePaymentFlatAmount/2).Add(s.bondCoin(10)).String() + "\"",
 				"insufficient fee",
 			},
 			expectedCode: insFeeCode,
@@ -1204,7 +1204,7 @@ func (s *CmdTestSuite) TestCmdTxCreatePayment() {
 					TargetAmount: sdk.NewCoins(sdk.NewInt64Coin("tangerine", 7)),
 					ExternalId:   "payment-created-by-command",
 				}
-				fees := sdk.NewCoins(s.bondCoin(10), s.feeCoin(exchange.DefaultFeeCreatePaymentFlatAmount))
+				fees := sdk.NewCoins(s.bondCoin(10)).Add(s.feeCoin(exchange.DefaultFeeCreatePaymentFlatAmount))
 				sBals := s.queryBankBalances(pmt.Source).Sub(fees...)
 				sSpend := s.queryBankSpendableBalances(pmt.Source).Sub(fees...)
 				tBals := s.queryBankBalances(pmt.Target)
@@ -1278,7 +1278,7 @@ func (s *CmdTestSuite) TestCmdTxAcceptPayment() {
 				}
 				s.createPayment(&pmt)
 
-				fees := sdk.NewCoins(s.bondCoin(10), s.feeCoin(exchange.DefaultFeeCreatePaymentFlatAmount))
+				fees := sdk.NewCoins(s.bondCoin(10)).Add(s.feeCoin(exchange.DefaultFeeCreatePaymentFlatAmount))
 				sBals := s.queryBankBalances(pmt.Source)
 				sSpend := s.queryBankSpendableBalances(pmt.Source)
 				tBals := s.queryBankBalances(pmt.Target).Sub(fees...)

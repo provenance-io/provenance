@@ -18,9 +18,11 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
+	banktestutil "github.com/cosmos/cosmos-sdk/x/bank/testutil"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 
 	"github.com/provenance-io/provenance/app"
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	"github.com/provenance-io/provenance/testutil"
 	"github.com/provenance-io/provenance/testutil/assertions"
 	"github.com/provenance-io/provenance/x/sanction"
@@ -79,7 +81,13 @@ func (s *SimTestSuite) createTestingAccounts(r *rand.Rand, count int) []simtypes
 
 // createTestingAccountsWithPower creates new accounts with the specified power (coins amount).
 func (s *SimTestSuite) createTestingAccountsWithPower(r *rand.Rand, count int, power int64) []simtypes.Account {
-	return testutil.GenerateTestingAccountsWithPower(s.T(), s.ctx, s.app, r, count, power)
+	accs := testutil.GenerateTestingAccountsWithPower(s.T(), s.ctx, s.app, r, count, power)
+	// Also give them some of the fee denom so they actually pay fees (and some tests need that).
+	feeCoins := sdk.NewCoins(sdk.NewCoin(pioconfig.GetProvConfig().FeeDenom, sdk.TokensFromConsensusPower(power, sdk.DefaultPowerReduction)))
+	for i, acc := range accs {
+		s.Require().NoError(banktestutil.FundAccount(s.ctx, s.app.BankKeeper, acc.Address, feeCoins), "[%d]: FundAccount", i)
+	}
+	return accs
 }
 
 // setSanctionParamsAboveGovDeposit looks up the x/gov min deposit and sets the

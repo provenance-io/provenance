@@ -14,6 +14,7 @@ import (
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
 
+	internalrand "github.com/provenance-io/provenance/internal/rand"
 	"github.com/provenance-io/provenance/x/sanction"
 	"github.com/provenance-io/provenance/x/sanction/keeper"
 )
@@ -160,7 +161,7 @@ func SendGovMsg(args *SendGovMsgArgs) (bool, simtypes.OperationMsg, error) {
 		ModuleName:      sanction.ModuleName,
 	}
 
-	opMsg, _, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+	opMsg, _, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 	if opMsg.Comment == "" {
 		opMsg.Comment = args.Comment
 	}
@@ -190,7 +191,7 @@ func OperationMsgVote(args *WeightedOpsArgs, voter simtypes.Account, govPropID u
 			ModuleName:      sanction.ModuleName,
 		}
 
-		opMsg, fops, err := simulation.GenAndDeliverTxWithRandFees(txCtx)
+		opMsg, fops, err := internalrand.GenAndDeliverTxWithRandFees(txCtx)
 		if opMsg.Comment == "" {
 			opMsg.Comment = comment
 		}
