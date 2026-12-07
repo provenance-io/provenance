@@ -1033,7 +1033,6 @@ var (
 	LogMsgRunModuleMigrations                  = "INF Starting module migrations. This may take a significant amount of time to complete. Do not restart node. module=baseapp"
 	LogMsgPruneIBCExpiredConsensusStates       = "INF Pruning expired consensus states for IBC. module=baseapp"
 	LogMsgRemoveInactiveValidatorDelegations   = "INF Removing inactive validator delegations. module=baseapp"
-	LogMsgNoConsensusKeysToRotate              = "INF No consensus keys to rotate. module=baseapp"
 	LogMsgConvertFinishedVestingAccountsToBase = "INF Converting completed vesting accounts into base accounts. module=baseapp"
 )
 
@@ -1042,8 +1041,7 @@ func (s *UpgradeTestSuite) TestHibiscusRC1() {
 		LogMsgRunModuleMigrations,
 		LogMsgPruneIBCExpiredConsensusStates,
 		LogMsgRemoveInactiveValidatorDelegations,
-		"INF A total of 0 inactive (unbonded) validators have had all their delegators removed. module=baseapp",
-		LogMsgNoConsensusKeysToRotate,
+		"INF No consensus keys to rotate. module=baseapp",
 		LogMsgConvertFinishedVestingAccountsToBase,
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
@@ -1057,8 +1055,7 @@ func (s *UpgradeTestSuite) TestHibiscus() {
 		LogMsgRunModuleMigrations,
 		LogMsgPruneIBCExpiredConsensusStates,
 		LogMsgRemoveInactiveValidatorDelegations,
-		"INF A total of 0 inactive (unbonded) validators have had all their delegators removed. module=baseapp",
-		LogMsgNoConsensusKeysToRotate,
+		"INF No consensus keys to rotate. module=baseapp",
 		LogMsgConvertFinishedVestingAccountsToBase,
 		"INF Removing orphaned fee grants. module=baseapp",
 		"INF Fixing feegrant expiration queue. module=baseapp",
