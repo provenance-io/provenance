@@ -38,6 +38,7 @@ service Msg {
   rpc UpdateMaxInterestRate(MsgUpdateMaxInterestRateRequest) returns (MsgUpdateMaxInterestRateResponse);
 
   // UpdateInterestRate allows the interest admin to update the current annual interest rate within limits.
+  // On a paused vault it records only the desired rate, which takes effect on unpause.
   rpc UpdateInterestRate(MsgUpdateInterestRateRequest) returns (MsgUpdateInterestRateResponse);
 
   // UpdateWithdrawalDelay allows updating the withdrawal delay for a vault.
@@ -54,6 +55,9 @@ service Msg {
 
   // UpdateMaxSwapOutValue sets the maximum allowed value for a swap-out operation.
   rpc UpdateMaxSwapOutValue(MsgUpdateMaxSwapOutValueRequest) returns (MsgUpdateMaxSwapOutValueResponse);
+
+  // UpdateMaxTotalValue sets the maximum net total vault value that swap-ins may reach.
+  rpc UpdateMaxTotalValue(MsgUpdateMaxTotalValueRequest) returns (MsgUpdateMaxTotalValueResponse);
 
   // ToggleSwapIn allows enabling or disabling swap-in operations for a vault.
   rpc ToggleSwapIn(MsgToggleSwapInRequest) returns (MsgToggleSwapInResponse);
@@ -149,7 +153,8 @@ service Msg {
 // Who may sign depends on the module's gov_only_vault_creation param: when it is
 // enabled only the governance module account may sign, so a vault can only come
 // into existence through a passed proposal; when it is disabled any account may
-// sign and create a vault directly.
+// sign and create a vault directly. If a marker for share_denom already exists, it
+// is adopted only when it is Proposed and the signer holds admin access on it.
 message MsgCreateVaultRequest {
   option (cosmos.msg.v1.signer) = "authority";
 
@@ -384,6 +389,23 @@ message MsgUpdateMaxSwapOutValueRequest {
 
 // MsgUpdateMaxSwapOutValueResponse is the response message for the UpdateMaxSwapOutValue endpoint.
 message MsgUpdateMaxSwapOutValueResponse {}
+
+// MsgUpdateMaxTotalValueRequest is the request message for updating the total value cap of a vault.
+message MsgUpdateMaxTotalValueRequest {
+  option (cosmos.msg.v1.signer) = "authority";
+
+  // authority is the bech32 address of the vault administrator or asset manager.
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // vault_address is the bech32 address of the vault.
+  string vault_address = 2;
+  // max_total_value is the maximum net total vault value that swap-ins may reach, measured in the underlying_asset.
+  // - Values must be positive (> 0).
+  // - An empty string "" clears the cap.
+  string max_total_value = 3 [(cosmos_proto.scalar) = "cosmos.IntString"];
+}
+
+// MsgUpdateMaxTotalValueResponse is the response message for the UpdateMaxTotalValue endpoint.
+message MsgUpdateMaxTotalValueResponse {}
 
 // MsgToggleSwapInRequest is the request message for enabling or disabling swap-in operations for a vault.
 message MsgToggleSwapInRequest {

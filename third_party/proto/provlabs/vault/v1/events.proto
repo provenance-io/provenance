@@ -48,6 +48,17 @@ message EventVaultCreated {
   string underlying_asset = 4;
 }
 
+// EventShareMarkerAdopted is emitted when CreateVault adopts a share marker created in advance,
+// replacing its grants and settings with the vault's.
+message EventShareMarkerAdopted {
+  // vault_address is the bech32 address of the vault that adopted the marker.
+  string vault_address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // share_denom is the denom of the adopted share marker.
+  string share_denom = 2;
+  // authority is the CreateVault signer that held admin access on the marker.
+  string authority = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
 // EventDenomUnit describes a single denom unit entry that is included in the
 // share denom metadata emitted with EventSetShareDenomMetadata.
 message EventDenomUnit {
@@ -394,6 +405,8 @@ message EventVaultFeeCollected {
   int64 duration_seconds = 5;
   // outstanding_amount is the amount of AUM fee that remains unpaid after this collection (e.g., "20nhash").
   string outstanding_amount = 6;
+  // forfeited_amount is the AUM fee liability dropped by the gross-value cap in this collection (e.g., "0nhash").
+  string forfeited_amount = 7;
 }
 
 // EventParamsUpdated is an event emitted when the module parameters are updated.
@@ -458,6 +471,18 @@ message EventMaxSwapOutValueUpdated {
   // - Values must be positive (> 0).
   // - An empty string "" indicates no maximum limit.
   string max_swap_out = 3;
+}
+
+// EventMaxTotalValueUpdated is an event emitted when a vault's total value cap is updated.
+message EventMaxTotalValueUpdated {
+  // vault_address is the bech32 address of the vault.
+  string vault_address = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // authority is the address (admin or asset manager) that updated the cap.
+  string authority = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // max_total_value is the newly set total value cap, measured in the underlying_asset.
+  // - Values must be positive (> 0).
+  // - An empty string "" indicates no cap.
+  string max_total_value = 3;
 }
 
 // EventNAVUpdated is emitted when a vault's internal NAV entry for a denom is created or updated.
