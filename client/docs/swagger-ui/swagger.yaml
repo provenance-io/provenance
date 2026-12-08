@@ -37147,6 +37147,21 @@ paths:
 
                       development, docker, and testnet chains are expected to
                       run.
+                  max_aum_fee_bips:
+                    type: integer
+                    format: int64
+                    description: >-
+                      max_aum_fee_bips is the highest AUM fee rate (in basis
+                      points) the tech fee address may set on
+
+                      a vault, and the ceiling for default_aum_fee_bips. Only
+                      governance can change it, which separates
+
+                      the fee recipient from the bound on the rate it charges.
+                      Lowering it does not alter a vault
+
+                      already above it; that vault keeps its rate until the tech
+                      fee address lowers it.
             description: >-
               QueryParamsResponse is the response message for the Query/Params
               endpoint.
@@ -38176,6 +38191,44 @@ paths:
                         is treated as the NAV
 
                         authority. It is rotated only via MsgUpdateNAVAuthority.
+                    interest_remainder:
+                      type: string
+                      description: >-
+                        interest_remainder is the sub-unit fraction of interest,
+                        in the underlying_asset,
+
+                        carried between settlements so truncation never discards
+                        yield. It can be negative
+
+                        (negative rates), its magnitude is always below one
+                        whole unit, and an empty string
+
+                        is the legacy zero.
+                    fee_remainder:
+                      type: string
+                      description: >-
+                        fee_remainder is the sub-unit fraction of the AUM fee,
+                        in the underlying_asset,
+
+                        carried between collections so truncation never discards
+                        protocol revenue. It is
+
+                        never negative, always below one whole unit, and an
+                        empty string is the legacy zero.
+                    max_total_value:
+                      type: string
+                      description: >-
+                        max_total_value is a string representing the maximum net
+                        total vault value that swap-ins may reach.
+
+                        - The value is measured in the underlying_asset.
+
+                        - Values must be positive (> 0).
+
+                        - An empty string "" indicates no cap.
+
+                        - Only swap-ins are gated; interest, NAV repricing,
+                        principal deposits, and bridge mints may exceed it.
                   description: >-
                     VaultAccount represents a central holding place for assets,
                     governed by a set of rules.
@@ -38946,6 +38999,44 @@ paths:
                       treated as the NAV
 
                       authority. It is rotated only via MsgUpdateNAVAuthority.
+                  interest_remainder:
+                    type: string
+                    description: >-
+                      interest_remainder is the sub-unit fraction of interest,
+                      in the underlying_asset,
+
+                      carried between settlements so truncation never discards
+                      yield. It can be negative
+
+                      (negative rates), its magnitude is always below one whole
+                      unit, and an empty string
+
+                      is the legacy zero.
+                  fee_remainder:
+                    type: string
+                    description: >-
+                      fee_remainder is the sub-unit fraction of the AUM fee, in
+                      the underlying_asset,
+
+                      carried between collections so truncation never discards
+                      protocol revenue. It is
+
+                      never negative, always below one whole unit, and an empty
+                      string is the legacy zero.
+                  max_total_value:
+                    type: string
+                    description: >-
+                      max_total_value is a string representing the maximum net
+                      total vault value that swap-ins may reach.
+
+                      - The value is measured in the underlying_asset.
+
+                      - Values must be positive (> 0).
+
+                      - An empty string "" indicates no cap.
+
+                      - Only swap-ins are gated; interest, NAV repricing,
+                      principal deposits, and bridge mints may exceed it.
               principal:
                 description: >-
                   principal is the total amount of principal held in the vault's
@@ -39011,7 +39102,10 @@ paths:
                   interest (at query block height), but excludes reserves. The
                   value is approximate and may differ
 
-                  from the reconciled amount.
+                  from the reconciled amount. For a paused vault it is the
+                  frozen paused_balance, with no
+
+                  interest or fee projected.
                 type: object
                 properties:
                   denom:
@@ -98540,6 +98634,21 @@ definitions:
           which is how
 
           development, docker, and testnet chains are expected to run.
+      max_aum_fee_bips:
+        type: integer
+        format: int64
+        description: >-
+          max_aum_fee_bips is the highest AUM fee rate (in basis points) the
+          tech fee address may set on
+
+          a vault, and the ceiling for default_aum_fee_bips. Only governance can
+          change it, which separates
+
+          the fee recipient from the bound on the rate it charges. Lowering it
+          does not alter a vault
+
+          already above it; that vault keeps its rate until the tech fee address
+          lowers it.
     description: Params defines the set of module parameters.
   provlabs.vault.v1.Payment:
     type: object
@@ -98837,6 +98946,21 @@ definitions:
               directly, which is how
 
               development, docker, and testnet chains are expected to run.
+          max_aum_fee_bips:
+            type: integer
+            format: int64
+            description: >-
+              max_aum_fee_bips is the highest AUM fee rate (in basis points) the
+              tech fee address may set on
+
+              a vault, and the ceiling for default_aum_fee_bips. Only governance
+              can change it, which separates
+
+              the fee recipient from the bound on the rate it charges. Lowering
+              it does not alter a vault
+
+              already above it; that vault keeps its rate until the tech fee
+              address lowers it.
     description: QueryParamsResponse is the response message for the Query/Params endpoint.
   provlabs.vault.v1.QueryPendingSwapOutsResponse:
     type: object
@@ -99755,6 +99879,44 @@ definitions:
               as the NAV
 
               authority. It is rotated only via MsgUpdateNAVAuthority.
+          interest_remainder:
+            type: string
+            description: >-
+              interest_remainder is the sub-unit fraction of interest, in the
+              underlying_asset,
+
+              carried between settlements so truncation never discards yield. It
+              can be negative
+
+              (negative rates), its magnitude is always below one whole unit,
+              and an empty string
+
+              is the legacy zero.
+          fee_remainder:
+            type: string
+            description: >-
+              fee_remainder is the sub-unit fraction of the AUM fee, in the
+              underlying_asset,
+
+              carried between collections so truncation never discards protocol
+              revenue. It is
+
+              never negative, always below one whole unit, and an empty string
+              is the legacy zero.
+          max_total_value:
+            type: string
+            description: >-
+              max_total_value is a string representing the maximum net total
+              vault value that swap-ins may reach.
+
+              - The value is measured in the underlying_asset.
+
+              - Values must be positive (> 0).
+
+              - An empty string "" indicates no cap.
+
+              - Only swap-ins are gated; interest, NAV repricing, principal
+              deposits, and bridge mints may exceed it.
       principal:
         description: principal is the total amount of principal held in the vault's marker.
         type: object
@@ -99816,7 +99978,10 @@ definitions:
           interest (at query block height), but excludes reserves. The value is
           approximate and may differ
 
-          from the reconciled amount.
+          from the reconciled amount. For a paused vault it is the frozen
+          paused_balance, with no
+
+          interest or fee projected.
         type: object
         properties:
           denom:
@@ -100318,6 +100483,44 @@ definitions:
                 treated as the NAV
 
                 authority. It is rotated only via MsgUpdateNAVAuthority.
+            interest_remainder:
+              type: string
+              description: >-
+                interest_remainder is the sub-unit fraction of interest, in the
+                underlying_asset,
+
+                carried between settlements so truncation never discards yield.
+                It can be negative
+
+                (negative rates), its magnitude is always below one whole unit,
+                and an empty string
+
+                is the legacy zero.
+            fee_remainder:
+              type: string
+              description: >-
+                fee_remainder is the sub-unit fraction of the AUM fee, in the
+                underlying_asset,
+
+                carried between collections so truncation never discards
+                protocol revenue. It is
+
+                never negative, always below one whole unit, and an empty string
+                is the legacy zero.
+            max_total_value:
+              type: string
+              description: >-
+                max_total_value is a string representing the maximum net total
+                vault value that swap-ins may reach.
+
+                - The value is measured in the underlying_asset.
+
+                - Values must be positive (> 0).
+
+                - An empty string "" indicates no cap.
+
+                - Only swap-ins are gated; interest, NAV repricing, principal
+                deposits, and bridge mints may exceed it.
           description: >-
             VaultAccount represents a central holding place for assets, governed
             by a set of rules.
@@ -100820,6 +101023,44 @@ definitions:
           the NAV
 
           authority. It is rotated only via MsgUpdateNAVAuthority.
+      interest_remainder:
+        type: string
+        description: >-
+          interest_remainder is the sub-unit fraction of interest, in the
+          underlying_asset,
+
+          carried between settlements so truncation never discards yield. It can
+          be negative
+
+          (negative rates), its magnitude is always below one whole unit, and an
+          empty string
+
+          is the legacy zero.
+      fee_remainder:
+        type: string
+        description: >-
+          fee_remainder is the sub-unit fraction of the AUM fee, in the
+          underlying_asset,
+
+          carried between collections so truncation never discards protocol
+          revenue. It is
+
+          never negative, always below one whole unit, and an empty string is
+          the legacy zero.
+      max_total_value:
+        type: string
+        description: >-
+          max_total_value is a string representing the maximum net total vault
+          value that swap-ins may reach.
+
+          - The value is measured in the underlying_asset.
+
+          - Values must be positive (> 0).
+
+          - An empty string "" indicates no cap.
+
+          - Only swap-ins are gated; interest, NAV repricing, principal
+          deposits, and bridge mints may exceed it.
     description: >-
       VaultAccount represents a central holding place for assets, governed by a
       set of rules.
@@ -101012,6 +101253,11 @@ definitions:
     description: >-
       MsgUpdateMaxSwapOutValueResponse is the response message for the
       UpdateMaxSwapOutValue endpoint.
+  provlabs.vault.v1.MsgUpdateMaxTotalValueResponse:
+    type: object
+    description: >-
+      MsgUpdateMaxTotalValueResponse is the response message for the
+      UpdateMaxTotalValue endpoint.
   provlabs.vault.v1.MsgUpdateMinInterestRateResponse:
     type: object
     description: >-
