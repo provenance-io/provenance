@@ -7,6 +7,8 @@ import (
 	"math"
 	"time"
 
+	vaulttypes "github.com/provlabs/vault/types"
+
 	storetypes "cosmossdk.io/store/types"
 	"cosmossdk.io/x/feegrant"
 	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
@@ -19,8 +21,6 @@ import (
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
-
-	vaulttypes "github.com/provlabs/vault/types"
 
 	"github.com/provenance-io/provenance/x/exchange"
 	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
