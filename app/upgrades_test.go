@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	vaulttypes "github.com/provlabs/vault/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
@@ -1068,6 +1069,7 @@ func (s *UpgradeTestSuite) TestHibiscus() {
 		"INF Creating exchange module account. module=baseapp",
 		"INF Preparing affected accounts for recovery. module=baseapp",
 		"INF Unsanctioning accounts. module=baseapp",
+		"INF Skipping gov-only vault creation for chain \"\". module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("hibiscus", expInLog, nil)
 }
@@ -1582,5 +1584,64 @@ func TestAccountsToUnsanction(t *testing.T) {
 			assert.Len(t, addr, 20, "[%d]: %q address bytes", i, str)
 		}
 		assert.NotContains(t, affectedAccounts, str, "[%d]: %q is also in affectedAccounts", i, str)
+	}
+}
+
+func (s *UpgradeTestSuite) TestEnableGovOnlyVaultCreation() {
+	tests := []struct {
+		name     string
+		chainID  string
+		startOn  bool
+		expOn    bool
+		expInLog []string
+	}{
+		{
+			name:    "mainnet with it off",
+			chainID: vaulttypes.MainnetChainID,
+			startOn: false,
+			expOn:   true,
+			expInLog: []string{
+				"INF Enabling gov-only vault creation. module=baseapp",
+				"INF Done enabling gov-only vault creation. module=baseapp",
+			},
+		},
+		{
+			name:    "mainnet with it already on",
+			chainID: vaulttypes.MainnetChainID,
+			startOn: true,
+			expOn:   true,
+			expInLog: []string{
+				"INF Enabling gov-only vault creation. module=baseapp",
+				"INF Gov-only vault creation is already enabled. module=baseapp",
+			},
+		},
+		{
+			name:     "testnet with it off",
+			chainID:  vaulttypes.TestnetChainID,
+			startOn:  false,
+			expOn:    false,
+			expInLog: []string{"INF Skipping gov-only vault creation for chain \"pio-testnet-1\". module=baseapp"},
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx := s.ctx.WithChainID(tc.chainID)
+			params, err := s.app.VaultKeeper.Params.Get(ctx)
+			s.Require().NoError(err, "VaultKeeper.Params.Get before")
+			params.GovOnlyVaultCreation = tc.startOn
+			s.Require().NoError(s.app.VaultKeeper.Params.Set(ctx, params), "VaultKeeper.Params.Set")
+
+			runner := func() {
+				enableGovOnlyVaultCreation(ctx, s.app)
+			}
+			s.ExecuteAndAssertLogs(runner, tc.expInLog, nil, true, "enableGovOnlyVaultCreation")
+
+			expParams := params
+			expParams.GovOnlyVaultCreation = tc.expOn
+			actParams, err := s.app.VaultKeeper.Params.Get(ctx)
+			s.Require().NoError(err, "VaultKeeper.Params.Get after")
+			s.Assert().Equal(expParams, actParams, "vault params after enableGovOnlyVaultCreation")
+		})
 	}
 }

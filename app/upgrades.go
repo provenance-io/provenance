@@ -7,6 +7,8 @@ import (
 	"math"
 	"time"
 
+	vaulttypes "github.com/provlabs/vault/types"
+
 	storetypes "cosmossdk.io/store/types"
 	"cosmossdk.io/x/feegrant"
 	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
@@ -118,6 +120,8 @@ var upgrades = map[string]appUpgrade{
 			prepareAffectedAccountsForRecovery(ctx, app, getAffectedAccountsForRecovery())
 
 			unsanctionAccounts(ctx, app, getAccountsToUnsanction())
+
+			enableGovOnlyVaultCreation(ctx, app)
 
 			return vm, nil
 		},
@@ -850,4 +854,33 @@ func getAccountsToUnsanction() []sdk.AccAddress {
 	}
 
 	return rv
+}
+
+// enableGovOnlyVaultCreation turns the vault module's gov_only_vault_creation param on for pio-mainnet-1.
+// Errors are logged instead of returned, so a problem here doesn't halt the upgrade.
+func enableGovOnlyVaultCreation(ctx sdk.Context, app *App) {
+	if ctx.ChainID() != vaulttypes.MainnetChainID {
+		ctx.Logger().Info(fmt.Sprintf("Skipping gov-only vault creation for chain %q.", ctx.ChainID()))
+		return
+	}
+	ctx.Logger().Info("Enabling gov-only vault creation.")
+
+	params, err := app.VaultKeeper.Params.Get(ctx)
+	if err != nil {
+		ctx.Logger().Error(fmt.Sprintf("Could not get vault params: %v.", err))
+		return
+	}
+
+	if params.GovOnlyVaultCreation {
+		ctx.Logger().Info("Gov-only vault creation is already enabled.")
+		return
+	}
+
+	params.GovOnlyVaultCreation = true
+	if err = app.VaultKeeper.Params.Set(ctx, params); err != nil {
+		ctx.Logger().Error(fmt.Sprintf("Could not set vault params: %v.", err))
+		return
+	}
+
+	ctx.Logger().Info("Done enabling gov-only vault creation.")
 }
