@@ -20,4 +20,9 @@ message Params {
   // When false (the default), any account may sign CreateVault directly, which is how
   // development, docker, and testnet chains are expected to run.
   bool gov_only_vault_creation = 3;
+  // max_aum_fee_bips is the highest AUM fee rate (in basis points) the tech fee address may set on
+  // a vault, and the ceiling for default_aum_fee_bips. Only governance can change it, which separates
+  // the fee recipient from the bound on the rate it charges. Lowering it does not alter a vault
+  // already above it; that vault keeps its rate until the tech fee address lowers it.
+  uint32 max_aum_fee_bips = 4;
 }

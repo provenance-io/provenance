@@ -1017,8 +1017,8 @@ github.com/provenance-io/cosmos-sdk/x/feegrant v0.2.0-pio-2 h1:G/pE/r+jXekzsYYqc
 github.com/provenance-io/cosmos-sdk/x/feegrant v0.2.0-pio-2/go.mod h1:4GtuKItNwdiFvZcRdqQzqWNyBja67AuMUUMH9fYn3qQ=
 github.com/provenance-io/wasmd v0.61.15-pio-1 h1:L/CxrLmlLOuiPmVriBjOXBm0cPsj/bdjwgdmgE8J67w=
 github.com/provenance-io/wasmd v0.61.15-pio-1/go.mod h1:1KBJXoJM/ilwbPtiKuUNUx5DoCZ/8pe7d42lW80U6Sg=
-github.com/provlabs/vault v1.2.4 h1:EdcSfMy6uql2mMDv0VpCy5xfpHsUAATB1OH8Gq5wLo0=
-github.com/provlabs/vault v1.2.4/go.mod h1:7qBWmdh3VnUwUy7ZVl/ARYl2yZA41oLt+zktyEkslew=
+github.com/provlabs/vault v1.3.0 h1:0Aq5nU2XQwYFJRhSpTSwR0SWsrw7ZbKL8FQukMvmUrk=
+github.com/provlabs/vault v1.3.0/go.mod h1:KuKOFfwwc2XAUtDl1tk6Pg8nxs/SahmEK/C2MZVFxUk=
 github.com/provlabs/vault/simapp v0.0.0-20250618191328-f45c4bfe12b9 h1:cu+rMHYCZIE9+StrjgwKn+cKta7wmDi9qBgVAb09e1g=
 github.com/provlabs/vault/simapp v0.0.0-20250618191328-f45c4bfe12b9/go.mod h1:Ha7fmwkYtr49a2VtWplC/lP/LKqJf3uLBH1CLIP5DFg=
 github.com/quasilyte/go-ruleguard v0.4.5 h1:AGY0tiOT5hJX9BTdx/xBdoCubQUAE2grkqY2lSwvZcA=
