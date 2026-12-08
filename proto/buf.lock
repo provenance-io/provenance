@@ -4,5 +4,5 @@ deps:
   - remote: buf.build
     owner: provenance-io
     repository: third-party
-    commit: f98196a321ca4ccc8f05fba109544fdb
-    digest: shake256:c6bec13fc030fae46fbea7a1d54e225bc81acd95acd72953c6d53e50670dc2ed394342644ede490c5dadaed71e68567a813fc9e79be3a53c5b87e2d91daee379
+    commit: b37f2e93bab1460a86771b8c20427b41
+    digest: shake256:7e645033ea5ee850aea4f714aaf98dc9380758de2f5077efb35077ec796ab9a4966ba31cc99bc3dcc92665ff294a0df64a68d5de4293c84b40d67aae122e2c8c
