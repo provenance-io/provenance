@@ -39,6 +39,9 @@ var (
 	// MarkerPermsKeyPrefix prefix for per-address marker permission entries.
 	// Key layout: [0x06][len(markerAddr)][markerAddr][len(granteeAddr)][granteeAddr] => proto(MarkerPermissions)
 	MarkerPermsKeyPrefix = []byte{0x06}
+	// BeginBlockMarkersKeyPrefix prefix for the index of markers that need attention from the BeginBlocker.
+	// Key layout: [0x07][len(markerAddr)][markerAddr] => []byte{}
+	BeginBlockMarkersKeyPrefix = []byte{0x07}
 )
 
 // MarkerAddress returns the module account address for the given denomination

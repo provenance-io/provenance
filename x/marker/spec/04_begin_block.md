@@ -1,5 +1,6 @@
 # Begin-Block
-
+The begin blocker only looks at the markers in the [begin block marker index](./01_state.md#begin-block-marker-index):
+markers that are active with a fixed supply, and markers with the destroyed status.
 
 ## Supply Checks
 
