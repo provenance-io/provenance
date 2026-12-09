@@ -23,6 +23,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	"github.com/cosmos/cosmos-sdk/runtime"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/address"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
@@ -4026,4 +4027,188 @@ func TestIbcTransferCoinAuthzAllowList(t *testing.T) {
 			assert.Equal(t, tc.expEscrow, app.MarkerKeeper.GetAccess(ctx, mac.GetAddress(), escrow), "escrow access")
 		})
 	}
+}
+
+// newBeginBlockTestMarker creates and stores a marker with the given status and fixed-supply setting.
+func newBeginBlockTestMarker(t *testing.T, app *simapp.App, ctx sdk.Context, denom string, status types.MarkerStatus, fixed bool) types.MarkerAccountI {
+	m := &types.MarkerAccount{
+		BaseAccount: authtypes.NewBaseAccountWithAddress(types.MustGetMarkerAddress(denom)),
+		Manager:     sdk.AccAddress("bb_marker_manager___").String(),
+		Status:      status,
+		SupplyFixed: fixed,
+		Denom:       denom,
+		Supply:      sdkmath.NewInt(100),
+		MarkerType:  types.MarkerType_Coin,
+	}
+	marker := app.MarkerKeeper.NewMarker(ctx, m)
+	require.NoError(t, app.MarkerKeeper.SetMarker(ctx, marker), "SetMarker(%q)", denom)
+	return marker
+}
+func TestBeginBlockIndex(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	k := app.MarkerKeeper
+
+	isIndexed := func(addr sdk.AccAddress) bool {
+		return slices.ContainsFunc(k.GetBeginBlockMarkerAddrs(ctx), func(a sdk.AccAddress) bool { return a.Equals(addr) })
+	}
+
+	tests := []struct {
+		status types.MarkerStatus
+		fixed  bool
+		exp    bool
+	}{
+		{status: types.StatusProposed, fixed: true, exp: false},
+		{status: types.StatusProposed, fixed: false, exp: false},
+		{status: types.StatusFinalized, fixed: true, exp: false},
+		{status: types.StatusFinalized, fixed: false, exp: false},
+		{status: types.StatusActive, fixed: true, exp: true},
+		{status: types.StatusActive, fixed: false, exp: false},
+		{status: types.StatusCancelled, fixed: true, exp: false},
+		{status: types.StatusCancelled, fixed: false, exp: false},
+		{status: types.StatusDestroyed, fixed: true, exp: true},
+		{status: types.StatusDestroyed, fixed: false, exp: true},
+	}
+
+	for i, tc := range tests {
+		t.Run(fmt.Sprintf("%s fixed=%t", tc.status, tc.fixed), func(t *testing.T) {
+			denom := fmt.Sprintf("bbindex%d", i)
+			marker := newBeginBlockTestMarker(t, app, ctx, denom, tc.status, tc.fixed)
+			assert.Equal(t, tc.exp, isIndexed(marker.GetAddress()), "is indexed after SetMarker")
+		})
+	}
+
+	t.Run("entry follows changes to the marker", func(t *testing.T) {
+		marker := newBeginBlockTestMarker(t, app, ctx, "bbchanges", types.StatusActive, true)
+		addr := marker.GetAddress()
+		require.True(t, isIndexed(addr), "active fixed: is indexed")
+
+		marker.(*types.MarkerAccount).SupplyFixed = false
+		require.NoError(t, k.SetMarker(ctx, marker), "SetMarker floating")
+		assert.False(t, isIndexed(addr), "active floating: is indexed")
+
+		marker.(*types.MarkerAccount).SupplyFixed = true
+		require.NoError(t, k.SetMarker(ctx, marker), "SetMarker fixed")
+		assert.True(t, isIndexed(addr), "active fixed again: is indexed")
+
+		require.NoError(t, marker.SetStatus(types.StatusCancelled), "SetStatus(cancelled)")
+		require.NoError(t, k.SetMarker(ctx, marker), "SetMarker cancelled")
+		assert.False(t, isIndexed(addr), "cancelled: is indexed")
+
+		require.NoError(t, marker.SetStatus(types.StatusDestroyed), "SetStatus(destroyed)")
+		require.NoError(t, k.SetMarker(ctx, marker), "SetMarker destroyed")
+		assert.True(t, isIndexed(addr), "destroyed: is indexed")
+
+		k.RemoveMarker(ctx, marker)
+		assert.False(t, isIndexed(addr), "removed: is indexed")
+	})
+}
+
+func TestIterateBeginBlockMarkers(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	k := app.MarkerKeeper
+
+	active := newBeginBlockTestMarker(t, app, ctx, "bbiteractive", types.StatusActive, true)
+	destroyed := newBeginBlockTestMarker(t, app, ctx, "bbiterdestroyed", types.StatusDestroyed, false)
+	floating := newBeginBlockTestMarker(t, app, ctx, "bbiterfloating", types.StatusActive, false)
+
+	// A stale entry (no marker account at the address) should be skipped and removed.
+	staleAddr := sdk.AccAddress("bb_stale_address____")
+	k.AddBeginBlockEntry(ctx, staleAddr)
+
+	expAddrs := []sdk.AccAddress{active.GetAddress(), destroyed.GetAddress()}
+	slices.SortFunc(expAddrs, func(a, b sdk.AccAddress) int { return strings.Compare(string(a), string(b)) })
+
+	t.Run("visits only indexed markers, in address order", func(t *testing.T) {
+		var seen []sdk.AccAddress
+		k.IterateBeginBlockMarkers(ctx, func(m types.MarkerAccountI) bool {
+			seen = append(seen, m.GetAddress())
+			return false
+		})
+		assert.Equal(t, expAddrs, seen, "markers visited")
+		assert.NotContains(t, seen, floating.GetAddress(), "floating marker visited")
+		assert.NotContains(t, k.GetBeginBlockMarkerAddrs(ctx), staleAddr, "stale entry still in the index")
+	})
+
+	t.Run("stops when the callback returns true", func(t *testing.T) {
+		count := 0
+		k.IterateBeginBlockMarkers(ctx, func(m types.MarkerAccountI) bool {
+			count++
+			return true
+		})
+		assert.Equal(t, 1, count, "number of callback calls")
+	})
+
+	t.Run("callback can remove markers", func(t *testing.T) {
+		var seen []sdk.AccAddress
+		require.NotPanics(t, func() {
+			k.IterateBeginBlockMarkers(ctx, func(m types.MarkerAccountI) bool {
+				seen = append(seen, m.GetAddress())
+				k.RemoveMarker(ctx, m)
+				return false
+			})
+		}, "IterateBeginBlockMarkers with RemoveMarker")
+		assert.Equal(t, expAddrs, seen, "markers visited")
+		assert.Empty(t, k.GetBeginBlockMarkerAddrs(ctx), "index after removing the markers")
+	})
+}
+
+func TestMigrate4to5(t *testing.T) {
+	app := simapp.Setup(t)
+	ctx := app.BaseApp.NewContext(false)
+	k := app.MarkerKeeper
+
+	activeFixed := newBeginBlockTestMarker(t, app, ctx, "bbmigactivefixed", types.StatusActive, true)
+	activeFloat := newBeginBlockTestMarker(t, app, ctx, "bbmigactivefloat", types.StatusActive, false)
+	proposed := newBeginBlockTestMarker(t, app, ctx, "bbmigproposed", types.StatusProposed, true)
+	destroyed := newBeginBlockTestMarker(t, app, ctx, "bbmigdestroyed", types.StatusDestroyed, false)
+
+	// Simulate state from before the index existed: remove every entry.
+	// Also leave a wrong entry for a marker that shouldn't have one.
+	for _, addr := range k.GetBeginBlockMarkerAddrs(ctx) {
+		k.RemoveBeginBlockEntry(ctx, addr)
+	}
+	k.AddBeginBlockEntry(ctx, proposed.GetAddress())
+
+	require.NoError(t, markerkeeper.NewMigrator(*k).Migrate4to5(ctx), "Migrate4to5")
+
+	act := k.GetBeginBlockMarkerAddrs(ctx)
+	assert.Contains(t, act, activeFixed.GetAddress(), "active fixed marker is indexed")
+	assert.Contains(t, act, destroyed.GetAddress(), "destroyed marker is indexed")
+	assert.NotContains(t, act, activeFloat.GetAddress(), "active floating marker is indexed")
+	assert.NotContains(t, act, proposed.GetAddress(), "proposed marker is indexed")
+
+	// Every indexed address must be a marker that needs attention.
+	for _, addr := range act {
+		m := k.GetMarkerOrNil(ctx, addr)
+		if assert.NotNil(t, m, "marker at indexed address %s", addr) {
+			needs := (m.GetStatus() == types.StatusActive && m.HasFixedSupply()) || m.GetStatus() == types.StatusDestroyed
+			assert.True(t, needs, "indexed marker %s (status %s, fixed %t) needs attention", m.GetDenom(), m.GetStatus(), m.HasFixedSupply())
+		}
+	}
+
+	// Running it again doesn't change anything.
+	require.NoError(t, markerkeeper.NewMigrator(*k).Migrate4to5(ctx), "Migrate4to5 second time")
+	assert.Equal(t, act, k.GetBeginBlockMarkerAddrs(ctx), "index after second migration")
+}
+
+// TestBeginBlockIndexKey: the begin block index entry for a marker must live at 0x07 + LP(addr) with an empty value.
+func (s *ByteCompatTestSuite) TestBeginBlockIndexKey() {
+	denom := "bbindexkeycoin"
+	addr := types.MustGetMarkerAddress(denom)
+	m := &types.MarkerAccount{
+		BaseAccount: authtypes.NewBaseAccountWithAddress(addr),
+		Manager:     sdk.AccAddress("manager_address_____").String(),
+		Status:      types.StatusActive,
+		SupplyFixed: true,
+		Denom:       denom,
+		Supply:      sdkmath.NewInt(10),
+		MarkerType:  types.MarkerType_Coin,
+	}
+	s.Require().NoError(s.app.MarkerKeeper.SetMarker(s.ctx, s.app.MarkerKeeper.NewMarker(s.ctx, m)), "SetMarker")
+
+	key := append(slices.Clone(types.BeginBlockMarkersKeyPrefix), address.MustLengthPrefix(addr)...)
+	s.Assert().True(s.rawStore().Has(key), "begin block index entry must exist at 0x07+LP(addr)")
+	s.Assert().Empty(s.rawStore().Get(key), "begin block index entry value")
 }
