@@ -75,7 +75,8 @@ func (k Keeper) SendRestrictionFn(goCtx context.Context, fromAddr, toAddr sdk.Ac
 	// If it's going to a restricted marker, or one that opts in via require_deposit_access, either an admin
 	// (if there is one) or fromAddr (if there isn't an admin) must have deposit access on that marker.
 	toMarker := k.GetMarkerOrNil(ctx, toAddr)
-	if toMarker != nil && (toMarker.GetMarkerType() == types.MarkerType_RestrictedCoin || toMarker.RequiresDepositAccess()) {
+	if toMarker != nil && (toMarker.GetMarkerType() == types.MarkerType_RestrictedCoin || toMarker.RequiresDepositAccess()) &&
+		!fromAddr.Equals(k.distModuleAddr) {
 		if len(admins) > 0 {
 			if err := k.ValidateAtLeastOneHasAccess(ctx, toAddr, admins, types.Access_Deposit); err != nil {
 				return nil, err
