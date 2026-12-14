@@ -34,21 +34,32 @@ type consKeyRotation struct {
 }
 
 // consKeyRotations is keyed by chain id.
-//
-// TODO: the mainnet entries are PLACEHOLDERS. Each value is a SHA-256 of a label, so no
-// validator matches and each entry is skipped at upgrade time. Replace them
-// with the real operators and keys before this is released.
 var consKeyRotations = map[string][]consKeyRotation{
 	"pio-mainnet-1": {
 		{
-			Operator:  "pbvaloper1sresxm7zvd73ml6j5pp2hal2dkltzt23zel65a",
-			OldPubKey: "lZ8OwQ/nAIFutkVpAEXqS7v0h5xXvKl4ToGCnLWaMEI=",
-			NewPubKey: "NuXtW79+GiEmsNoLgFBtHR2AhTsxrcLOOkJrTcfU/Tc=",
+			Operator:  "pbvaloper1n3r4awn30h65v3g4vudc3flec6slk0m93zldqp",
+			OldPubKey: "NkEGMz2tkjvmtJUToD6N46P4uITbWdzjuDHSSzcQIGE=",
+			NewPubKey: "d5dGGbGcloabCMon5jbEj00M4sJvKwZiDFhdt1KcquM=",
 		},
 		{
-			Operator:  "pbvaloper1ahqrd05lzv0l3mgmdh2etx6jravpcuqkfzup9v",
-			OldPubKey: "Mqvt/WzB1p0guWU7Gc5gV2VAU6q5aDjZVtO7FEfjiKQ=",
-			NewPubKey: "sZkYelsY2cFlsotoiKYyVyvqV5Cg414MeCShN/G19NE=",
+			Operator:  "pbvaloper19las05t2lhx88ku07qesxdnlpmzcj3c6dne6wz",
+			OldPubKey: "2sG/K6fhCariedbOUmNYb9k//d+aJge1zJJ781Ebi9A=",
+			NewPubKey: "SdOpifauZUeO2yIKnNq7HFB/onQYF0yPiSzg7h3BL6M=",
+		},
+		{
+			Operator:  "pbvaloper1kc99epky40lvjclxhj7f4em7jtk0qns8hhk2px",
+			OldPubKey: "77U5XL1dcCgOn+Y9Vqe4eFLZqSpFg7u0dP+MvI5VWT0=",
+			NewPubKey: "rTO7GwAPhvGqnBlrQ0lM2ss11ghVeoMdiiLRbl03dxA=",
+		},
+		{
+			Operator:  "pbvaloper1j9ad0elz28djyz58qv6tlst2ytg5xschh7ywxk",
+			OldPubKey: "IyfNM9zh7/Rzsby4YNSkeTuVXbLe8IO/CxNY5KEmzoA=",
+			NewPubKey: "iBC19tNCHC7tZ/7GlodZ5WjdbFLHk7h0sdFaQJuDdR0=",
+		},
+		{
+			Operator:  "pbvaloper1966q3gqs5gdhcggkg0754rg4qwave3lmsrt3ju",
+			OldPubKey: "IA5/JiVcz4X2Muo6R5v66R6SJfgNb1y6BUSfUer9k68=",
+			NewPubKey: "/R/m/mlrLM9zBph95GU5+6/VTizLXAFRZMZnYE8pH8E=",
 		},
 	},
 	"pio-testnet-1": {
