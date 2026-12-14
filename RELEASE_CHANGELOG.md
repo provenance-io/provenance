@@ -1,6 +1,6 @@
-## [v1.32.0](https://github.com/provenance-io/provenance/releases/tag/v1.32.0) 2026-12-14
+## [v1.32.1](https://github.com/provenance-io/provenance/releases/tag/v1.32.1) 2026-12-14
 
-Provenance Blockchain version `v1.32.0` contains some exciting new features, improvements and bug fixes.
+Provenance Blockchain version `v1.32.1` contains some exciting new features, improvements and bug fixes.
 
 Building or installing `provenanced` from source now requires [Go 1.27](https://golang.org/dl/).
 Linting now requires `golangci-lint` v2.15.0.
@@ -10,7 +10,7 @@ Linting now requires `golangci-lint` v2.15.0.
 > [!IMPORTANT]
 > **Advance notice: Linux release binaries will require a newer glibc in an upcoming release**
 >
-> This doesn't affect `v1.32.0`. In a future release, we'll move the Linux release build from Ubuntu 20.04 to Ubuntu 22.04.
+> This doesn't affect `v1.32.1`. In a future release, we'll move the Linux release build from Ubuntu 20.04 to Ubuntu 22.04.
 > After that change, the `provenanced` and `libwasmvm` binaries in the Linux release zip will require **glibc 2.35 or newer**.
 >
 > To prepare, validators and node operators who use the published Linux release binaries should check their hosts now:
@@ -123,5 +123,5 @@ Linting now requires `golangci-lint` v2.15.0.
 
 ### Full Commit History
 
-* https://github.com/provenance-io/provenance/compare/v1.31.0...v1.32.0
+* https://github.com/provenance-io/provenance/compare/v1.31.0...v1.32.1
 
