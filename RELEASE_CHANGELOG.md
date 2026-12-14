@@ -1,4 +1,4 @@
-## [v1.32.0-rc1](https://github.com/provenance-io/provenance/releases/tag/v1.32.0-rc1) 2026-12-08
+## [v1.32.0](https://github.com/provenance-io/provenance/releases/tag/v1.32.0) 2026-12-14
 
 Provenance Blockchain version `v1.32.0` contains some exciting new features, improvements and bug fixes.
 
@@ -123,5 +123,5 @@ Linting now requires `golangci-lint` v2.15.0.
 
 ### Full Commit History
 
-* https://github.com/provenance-io/provenance/compare/v1.31.0...v1.32.0-rc1
+* https://github.com/provenance-io/provenance/compare/v1.31.0...v1.32.0
 
