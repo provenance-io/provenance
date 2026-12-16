@@ -80,3 +80,30 @@ func ValidateGrantForMarker(m types.MarkerAccountI, grant types.AccessGrantI) er
 func (k Keeper) ValidateAccessControl(ctx sdk.Context, m types.MarkerAccountI, without ...sdk.AccAddress) error {
 	return k.validateAccessControl(ctx, m, without...)
 }
+
+// GetBeginBlockMarkerAddrs is a TEST ONLY function that returns all the addresses in the begin block index.
+func (k Keeper) GetBeginBlockMarkerAddrs(ctx sdk.Context) []sdk.AccAddress {
+	var rv []sdk.AccAddress
+	err := k.beginBlockMarkers.Walk(ctx, nil, func(addr sdk.AccAddress) (bool, error) {
+		rv = append(rv, addr)
+		return false, nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return rv
+}
+
+// AddBeginBlockEntry is a TEST ONLY function that adds an address to the begin block index.
+func (k Keeper) AddBeginBlockEntry(ctx sdk.Context, addr sdk.AccAddress) {
+	if err := k.beginBlockMarkers.Set(ctx, addr); err != nil {
+		panic(err)
+	}
+}
+
+// RemoveBeginBlockEntry is a TEST ONLY function that removes an address from the begin block index.
+func (k Keeper) RemoveBeginBlockEntry(ctx sdk.Context, addr sdk.AccAddress) {
+	if err := k.beginBlockMarkers.Remove(ctx, addr); err != nil {
+		panic(err)
+	}
+}
