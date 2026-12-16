@@ -301,11 +301,6 @@ type App struct {
 
 	// module configurator
 	configurator module.Configurator
-
-	// TODO: Remove these two fields when removing the hibiscus upgrade.
-	// consKeyRotationsApplied is set by the upgrade handler for EndBlocker of the same block (consKeyRotationsHeight).
-	consKeyRotationsApplied []appliedConsKeyRotation
-	consKeyRotationsHeight  int64
 }
 
 func init() {
@@ -1148,18 +1143,7 @@ func shouldFilterEvent(e abci.Event) bool {
 
 // EndBlocker application updates every end block
 func (app *App) EndBlocker(ctx sdk.Context) (sdk.EndBlock, error) {
-	// TODO: Revert this when removing the hibiscus upgrade.
-	rv, err := app.mm.EndBlock(ctx)
-	if err != nil {
-		return rv, err
-	}
-	// A wrong validator set is worse than a failed block.
-	updates, err := rotatedValidatorUpdates(ctx, app, rv.ValidatorUpdates)
-	if err != nil {
-		return rv, fmt.Errorf("could not send rotated consensus keys to CometBFT: %w", err)
-	}
-	rv.ValidatorUpdates = updates
-	return rv, nil
+	return app.mm.EndBlock(ctx)
 }
 
 // InitChainer application update at chain initialization
