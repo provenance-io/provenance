@@ -89,6 +89,11 @@ type Keeper struct {
 	// Key layout: [0x06][len(marker)][marker][len(grantee)][grantee] → proto(MarkerPermissions)
 	markerPerms collections.Map[collections.Pair[sdk.AccAddress, sdk.AccAddress], types.MarkerPermissions]
 
+	// beginBlockMarkers indexes the markers that need attention from the BeginBlocker:
+	// active markers with a fixed supply, and destroyed markers.
+	// Key layout: [0x07][len(addr)][addr] → []byte{}
+	beginBlockMarkers collections.KeySet[sdk.AccAddress]
+
 	// the signing authority for the gov proposals
 	authority string
 
@@ -197,6 +202,12 @@ func NewKeeper(
 			pairAddrCodec,
 			codec.CollValue[types.MarkerPermissions](cdc),
 		),
+		beginBlockMarkers: collections.NewKeySet(
+			sb,
+			collections.NewPrefix(types.BeginBlockMarkersKeyPrefix), // [0x07]
+			"begin_block_markers",
+			addrCodec,
+		),
 	}
 	schema, err := sb.Build()
 	if err != nil {
@@ -293,6 +304,9 @@ func (k Keeper) setMarkerAccount(ctx sdk.Context, marker types.MarkerAccountI) {
 	if err := k.markers.Set(ctx, marker.GetAddress(), marker.GetAddress()); err != nil {
 		panic(fmt.Errorf("failed to set marker index: %w", err))
 	}
+	if err := k.updateBeginBlockIndex(ctx, marker); err != nil {
+		panic(err)
+	}
 }
 
 // setMarkerAccessList fully replaces the given marker's stored permission list with accessList.
@@ -326,6 +340,9 @@ func (k Keeper) RemoveMarker(ctx sdk.Context, marker types.MarkerAccountI) {
 	if err := k.markers.Remove(ctx, marker.GetAddress()); err != nil {
 		panic(fmt.Errorf("failed to remove marker index: %w", err))
 	}
+	if err := k.beginBlockMarkers.Remove(ctx, marker.GetAddress()); err != nil {
+		panic(fmt.Errorf("failed to remove marker from the begin block index: %w", err))
+	}
 }
 
 // IterateMarkers iterates all markers with the given handler function.
@@ -341,6 +358,56 @@ func (k Keeper) IterateMarkers(ctx sdk.Context, cb func(marker types.MarkerAccou
 	if err != nil {
 		panic(err)
 	}
+}
+
+// IterateBeginBlockMarkers iterates over the markers that need attention from the BeginBlocker
+// (active markers with a fixed supply, and destroyed markers), in address order.
+// The addresses are read before the callback is first called, so the callback can safely change
+// or remove markers (and their index entries). An index entry without a marker account is removed.
+func (k Keeper) IterateBeginBlockMarkers(ctx sdk.Context, cb func(marker types.MarkerAccountI) (stop bool)) {
+	var addrs []sdk.AccAddress
+	err := k.beginBlockMarkers.Walk(ctx, nil, func(addr sdk.AccAddress) (bool, error) {
+		addrs = append(addrs, addr)
+		return false, nil
+	})
+	if err != nil {
+		panic(fmt.Errorf("failed to read the begin block marker index: %w", err))
+	}
+
+	for _, addr := range addrs {
+		marker := k.GetMarkerOrNil(ctx, addr)
+		if marker == nil {
+			k.Logger(ctx).Error("Removing begin block index entry for address that is not a marker.", "address", addr.String())
+			if err = k.beginBlockMarkers.Remove(ctx, addr); err != nil {
+				panic(fmt.Errorf("failed to remove stale begin block index entry for %s: %w", addr, err))
+			}
+			continue
+		}
+		if cb(marker) {
+			return
+		}
+	}
+}
+
+// needsBeginBlockAttention returns true if the BeginBlocker needs to do something with the marker:
+// active markers with a fixed supply get their supply checked, and destroyed markers get removed.
+func needsBeginBlockAttention(marker types.MarkerAccountI) bool {
+	status := marker.GetStatus()
+	return (status == types.StatusActive && marker.HasFixedSupply()) || status == types.StatusDestroyed
+}
+
+// updateBeginBlockIndex adds the marker to the BeginBlocker index if it needs attention, or removes it if it doesn't.
+func (k Keeper) updateBeginBlockIndex(ctx sdk.Context, marker types.MarkerAccountI) error {
+	if needsBeginBlockAttention(marker) {
+		if err := k.beginBlockMarkers.Set(ctx, marker.GetAddress()); err != nil {
+			return fmt.Errorf("failed to add marker %s to the begin block index: %w", marker.GetDenom(), err)
+		}
+		return nil
+	}
+	if err := k.beginBlockMarkers.Remove(ctx, marker.GetAddress()); err != nil {
+		return fmt.Errorf("failed to remove marker %s from the begin block index: %w", marker.GetDenom(), err)
+	}
+	return nil
 }
 
 // GetEscrow returns the balances of all coins held in escrow in the marker

@@ -191,6 +191,15 @@ iterator from the auth module.
 
 - `0x01 | Address -> Address`
 
+## Begin Block Marker Index
+
+The marker module also keeps an index of the markers that need attention from the [begin blocker](./04_begin_block.md),
+so that it doesn't have to read every marker each block. A marker has an entry when it is active and has a fixed
+supply, or when it has the destroyed status. The entry is added or removed whenever the marker is saved, and removed
+when the marker is deleted.
+
+- `0x07 | len(Address) | Address -> []byte{}`
+
 ### Marker Net Asset Value
 
 A marker can support multiple distinct net asset values assigned to track settlement pricing information on-chain. The `price` attribute denotes the value assigned to the marker for a specific asset's associated `volume`. For instance, when considering a scenario where 10 billion `nhash` holds a value of 15¢, the corresponding `volume` should reflect the quantity of 10,000,000,000. The `update_block_height` attribute captures the block height when the update occurred.

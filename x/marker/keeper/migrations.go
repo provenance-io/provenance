@@ -64,3 +64,28 @@ func (m Migrator) Migrate3to4(ctx sdk.Context) error {
 	m.keeper.Logger(ctx).Info("Marker permissions migration complete.", "markers_migrated", moved)
 	return nil
 }
+
+// Migrate4to5 creates the begin block index entries for all existing markers that need them
+// (active markers with a fixed supply, and destroyed markers).
+func (m Migrator) Migrate4to5(ctx sdk.Context) error {
+	m.keeper.Logger(ctx).Info("Creating the begin block marker index (marker v4->v5).")
+
+	// Collect the markers first — no store mutation while walking the index collection.
+	var markers []types.MarkerAccountI
+	m.keeper.IterateMarkers(ctx, func(marker types.MarkerAccountI) bool {
+		markers = append(markers, marker)
+		return false
+	})
+
+	var indexed int
+	for _, marker := range markers {
+		if err := m.keeper.updateBeginBlockIndex(ctx, marker); err != nil {
+			return err
+		}
+		if needsBeginBlockAttention(marker) {
+			indexed++
+		}
+	}
+	m.keeper.Logger(ctx).Info("Begin block marker index created.", "markers", len(markers), "indexed", indexed)
+	return nil
+}
