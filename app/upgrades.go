@@ -1,29 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"math"
-	"time"
-
-	vaulttypes "github.com/provlabs/vault/types"
 
 	storetypes "cosmossdk.io/store/types"
-	"cosmossdk.io/x/feegrant"
-	feegrantkeeper "cosmossdk.io/x/feegrant/keeper"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
-
-	"github.com/provenance-io/provenance/x/exchange"
-	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 )
 
 // appUpgrade is an internal structure for defining all things for an upgrade.
@@ -50,7 +38,7 @@ type appUpgrade struct {
 // Entries should be in chronological/alphabetical order, earliest first.
 // I.e. Brand-new flowers should be added to the bottom with the rcs first, then the non-rc.
 var upgrades = map[string]appUpgrade{
-	"hibiscus-rc1": { // Upgrade for v1.32.0-rc1
+	"iris-rc1": { // Upgrade for v1.33.0-rc1
 		Deleted: []string{"trigger"},
 		Handler: func(ctx sdk.Context, app *App, vm module.VersionMap) (module.VersionMap, error) {
 			var err error
@@ -67,23 +55,11 @@ var upgrades = map[string]appUpgrade{
 			if err = convertFinishedVestingAccountsToBase(ctx, app); err != nil {
 				return nil, err
 			}
-
-			if err = removeOrphanedFeeGrants(ctx, app); err != nil {
-				return nil, err
-			}
-
-			fixFeegrantRevokeList(ctx, app)
-
-			if err = deleteScopelessSessions(ctx, app); err != nil {
-				return nil, err
-			}
-
-			createExchangeModuleAccount(ctx, app)
 
 			return vm, nil
 		},
 	},
-	"hibiscus": { // Upgrade for v1.32.0
+	"iris": { // Upgrade for v1.33.0
 		Deleted: []string{"trigger"},
 		Handler: func(ctx sdk.Context, app *App, vm module.VersionMap) (module.VersionMap, error) {
 			var err error
@@ -100,24 +76,6 @@ var upgrades = map[string]appUpgrade{
 			if err = convertFinishedVestingAccountsToBase(ctx, app); err != nil {
 				return nil, err
 			}
-
-			if err = removeOrphanedFeeGrants(ctx, app); err != nil {
-				return nil, err
-			}
-
-			fixFeegrantRevokeList(ctx, app)
-
-			if err = deleteScopelessSessions(ctx, app); err != nil {
-				return nil, err
-			}
-
-			createExchangeModuleAccount(ctx, app)
-
-			prepareAffectedAccountsForRecovery(ctx, app, getAffectedAccountsForRecovery())
-
-			unsanctionAccounts(ctx, app, getAccountsToUnsanction())
-
-			enableGovOnlyVaultCreation(ctx, app)
 
 			return vm, nil
 		},
@@ -323,342 +281,6 @@ func convertFinishedVestingAccountsToBase(ctx sdk.Context, app *App) error {
 	return nil
 }
 
-// unlockVestingAccounts will convert the provided addrs from ContinuousVestingAccount to BaseAccount.
-// This might be needed later, for another round of unlocks, so we're keeping it around in case.
-func unlockVestingAccounts(ctx sdk.Context, app *App, addrs []sdk.AccAddress) {
-	ctx.Logger().Info("Unlocking select vesting accounts.")
-
-	ctx.Logger().Info(fmt.Sprintf("Identified %d accounts to unlock.", len(addrs)))
-	for _, addr := range addrs {
-		// We don't care about the error here because it's already logged, and we want to move on.
-		_ = app.HoldKeeper.UnlockVestingAccount(ctx, addr)
-	}
-
-	ctx.Logger().Info("Done unlocking select vesting accounts.")
-}
-
-// Create a use of the standard helpers so that the linter neither complains about it not being used,
-// nor complains about a nolint:unused directive that isn't needed because the function is used.
-var (
-	_ = runModuleMigrations
-	_ = removeInactiveValidatorDelegations
-	_ = pruneIBCExpiredConsensusStates
-	_ = convertFinishedVestingAccountsToBase
-	_ = unlockVestingAccounts
-)
-
-// removeOrphanedFeeGrants revokes all fee grants whose granter account no longer exists.
-// These are left over from markers that were deleted before deleting a marker also revoked its fee grants.
-// If not removed, they'd come back to life if a marker with the same denom were created again.
-//
-// It also deletes all self-grants (granter = grantee), orphaned or not. Those could only be created through
-// the marker module's GrantAllowance endpoint (now prevented), are never used, and can't be revoked
-// through the feegrant msg server. Leaving them would cause DeleteMarker to fail for such a marker.
-// Self-grants are deleted directly from state; their expiration queue entries are left for
-// fixFeegrantRevokeList (stale queue entries are harmless to the feegrant pruning anyway).
-func removeOrphanedFeeGrants(ctx sdk.Context, app *App) error {
-	ctx.Logger().Info("Removing orphaned fee grants.")
-
-	var orphans []*feegrant.MsgRevokeAllowance
-	var selfGrants []sdk.AccAddress
-	var checkErr error
-	err := app.FeeGrantKeeper.IterateAllFeeAllowances(ctx, func(grant feegrant.Grant) bool {
-		granter, err := sdk.AccAddressFromBech32(grant.Granter)
-		if err != nil {
-			checkErr = fmt.Errorf("invalid granter %q (grantee %q): %w", grant.Granter, grant.Grantee, err)
-			return true
-		}
-		switch {
-		case grant.Granter == grant.Grantee:
-			selfGrants = append(selfGrants, granter)
-		case !app.AccountKeeper.HasAccount(ctx, granter):
-			orphans = append(orphans, &feegrant.MsgRevokeAllowance{Granter: grant.Granter, Grantee: grant.Grantee})
-		}
-		return false
-	})
-	if err == nil {
-		err = checkErr
-	}
-	if err != nil {
-		return fmt.Errorf("error iterating fee grants: %w", err)
-	}
-
-	if len(selfGrants) == 0 {
-		ctx.Logger().Info("No self fee grants found.")
-	} else {
-		ctx.Logger().Info(fmt.Sprintf("Found %d self fee grants. Deleting them now.", len(selfGrants)))
-		store := ctx.KVStore(app.GetKey(feegrant.StoreKey))
-		for _, addr := range selfGrants {
-			store.Delete(feegrant.FeeAllowanceKey(addr, addr))
-		}
-	}
-
-	if len(orphans) == 0 {
-		ctx.Logger().Info("No orphaned fee grants found.")
-	} else {
-		ctx.Logger().Info(fmt.Sprintf("Found %d orphaned fee grants. Removing them now.", len(orphans)))
-		server := feegrantkeeper.NewMsgServerImpl(app.FeeGrantKeeper)
-		for _, msg := range orphans {
-			if _, err = server.RevokeAllowance(ctx, msg); err != nil {
-				return fmt.Errorf("could not revoke fee grant from %s to %s: %w", msg.Granter, msg.Grantee, err)
-			}
-		}
-	}
-
-	ctx.Logger().Info("Done removing orphaned fee grants.")
-	return nil
-}
-
-// fixFeegrantRevokeList rebuilds the x/feegrant expiration queue from the existing allowances.
-// A bug in revokeAllowance deleted the wrong queue entry, leaving stale entries for revoked grants.
-func fixFeegrantRevokeList(ctx sdk.Context, app *App) {
-	ctx.Logger().Info("Fixing feegrant expiration queue.")
-	store := ctx.KVStore(app.GetKey(feegrant.StoreKey))
-
-	// Identify all the allowances that have an expiration.
-	type queueEntry struct {
-		grantKey []byte
-		exp      *time.Time
-	}
-	var entries []queueEntry
-	allowanceIter := storetypes.KVStorePrefixIterator(store, feegrant.FeeAllowanceKeyPrefix)
-	for ; allowanceIter.Valid(); allowanceIter.Next() {
-		var grant feegrant.Grant
-		if err := app.appCodec.Unmarshal(allowanceIter.Value(), &grant); err != nil {
-			ctx.Logger().Error("Could not unmarshal feegrant.", "key", allowanceIter.Key(), "error", err)
-			continue
-		}
-		allowance, err := grant.GetGrant()
-		if err != nil {
-			ctx.Logger().Error("Could not get feegrant allowance.", "granter", grant.Granter, "grantee", grant.Grantee, "error", err)
-			continue
-		}
-		exp, err := allowance.ExpiresAt()
-		if err != nil {
-			ctx.Logger().Error("Could not get feegrant expiration.", "granter", grant.Granter, "grantee", grant.Grantee, "error", err)
-			continue
-		}
-		if exp != nil {
-			// The queue entry uses the allowance key without its prefix byte.
-			grantKey := bytes.Clone(allowanceIter.Key()[len(feegrant.FeeAllowanceKeyPrefix):])
-			entries = append(entries, queueEntry{grantKey: grantKey, exp: exp})
-		}
-	}
-	if err := allowanceIter.Close(); err != nil {
-		ctx.Logger().Error("Could not close feegrant allowance iterator.", "error", err)
-	}
-	ctx.Logger().Info(fmt.Sprintf("Found %d feegrants with an expiration.", len(entries)))
-
-	// Delete all existing queue entries.
-	var queueKeys [][]byte
-	queueIter := storetypes.KVStorePrefixIterator(store, feegrant.FeeAllowanceQueueKeyPrefix)
-	for ; queueIter.Valid(); queueIter.Next() {
-		queueKeys = append(queueKeys, bytes.Clone(queueIter.Key()))
-	}
-	if err := queueIter.Close(); err != nil {
-		ctx.Logger().Error("Could not close feegrant queue iterator.", "error", err)
-	}
-	for _, key := range queueKeys {
-		store.Delete(key)
-	}
-	ctx.Logger().Info(fmt.Sprintf("Deleted all (%d) existing feegrant expiration queue entries.", len(queueKeys)))
-
-	// Add the correct queue entry for each allowance with an expiration.
-	for _, entry := range entries {
-		store.Set(feegrant.FeeAllowancePrefixQueue(entry.exp, entry.grantKey), []byte{})
-	}
-
-	ctx.Logger().Info(fmt.Sprintf("Wrote %d feegrant expiration queue entries.", len(entries)))
-	ctx.Logger().Info("Done fixing feegrant expiration queue.")
-}
-
-// deleteScopelessSessions will delete any sessions that don't have an existing scope.
-func deleteScopelessSessions(ctx sdk.Context, app *App) error {
-	ctx.Logger().Info("Deleting sessions without a scope.")
-	store := ctx.KVStore(app.GetKey(metadatatypes.StoreKey))
-
-	// Identify the sessions to delete.
-	var toDelete []metadatatypes.MetadataAddress
-	err := app.MetadataKeeper.IterateSessions(ctx, nil, func(session metadatatypes.Session) (stop bool) {
-		scopeID, err := session.SessionId.AsScopeAddress()
-		if err != nil {
-			ctx.Logger().Info("Could not get scope id from session id", "session id", session.SessionId.String())
-		}
-		if !store.Has(scopeID) {
-			toDelete = append(toDelete, session.SessionId)
-		}
-		return false
-	})
-	if err != nil {
-		return fmt.Errorf("error iterating sessions: %w", err)
-	}
-
-	// And delete them.
-	if len(toDelete) == 0 {
-		ctx.Logger().Info("No sessions found without a scope.")
-	} else {
-		ctx.Logger().Info(fmt.Sprintf("Found %d sessions without a scope.", len(toDelete)))
-		for _, sessionID := range toDelete {
-			store.Delete(sessionID)
-			_ = ctx.EventManager().EmitTypedEvent(metadatatypes.NewEventSessionDeleted(sessionID))
-		}
-	}
-
-	ctx.Logger().Info("Done deleting sessions without a scope.")
-	return nil
-}
-
-// createExchangeModuleAccount makes sure the exchange module account exists and is a module account.
-// If a non-module account already exists at that address (e.g. someone sent funds there), it is
-// converted into the module account, keeping its account number and sequence (and balance).
-func createExchangeModuleAccount(ctx sdk.Context, app *App) {
-	ctx.Logger().Info("Creating exchange module account.")
-	addr := authtypes.NewModuleAddress(exchange.ModuleName)
-	acct := app.AccountKeeper.GetAccount(ctx, addr)
-	switch acct.(type) {
-	case nil:
-		app.AccountKeeper.GetModuleAccount(ctx, exchange.ModuleName) // Creates and stores it.
-		ctx.Logger().Info("Exchange module account created.")
-	case sdk.ModuleAccountI:
-		ctx.Logger().Info("Exchange module account already exists.")
-	default:
-		ctx.Logger().Info(fmt.Sprintf("Converting existing %T at %s into the exchange module account.", acct, addr))
-		baseAcct := authtypes.NewBaseAccount(addr, nil, acct.GetAccountNumber(), acct.GetSequence())
-		app.AccountKeeper.SetModuleAccount(ctx, authtypes.NewModuleAccount(baseAcct, exchange.ModuleName))
-	}
-	ctx.Logger().Info("Done creating exchange module account.")
-}
-
-// prepareAffectedAccountsForRecovery handles the accounts affected by the Keplr/Web3auth incident. For each account, it:
-//  1. Makes the account its own rewards withdraw address, so rewards go to the account itself.
-//  2. Claims the outstanding rewards and starts undelegating everything that's staked.
-//  3. Sanctions the account (some are already sanctioned).
-//
-// Once the unbonding finishes, a later upgrade can sweep their funds into the recovery account.
-// Errors are logged and processing moves on, so one problem doesn't stop the rest.
-// Vesting accounts in the list are not unlocked here; that will be done in the sweep upgrade.
-func prepareAffectedAccountsForRecovery(ctx sdk.Context, app *App, addrs []sdk.AccAddress) {
-	ctx.Logger().Info("Preparing affected accounts for recovery.")
-	ctx.Logger().Info(fmt.Sprintf("Identified %d affected accounts.", len(addrs)))
-
-	undelegated, sanctioned := 0, 0
-	for _, addr := range addrs {
-		resetWithdrawAddr(ctx, app, addr)
-		undelegated += claimRewardsAndUndelegate(ctx, app, addr)
-		if sanctionAddr(ctx, app, addr) {
-			sanctioned++
-		}
-	}
-
-	ctx.Logger().Info(fmt.Sprintf("Done preparing affected accounts for recovery. Delegations undelegated: %d. Accounts sanctioned: %d.", undelegated, sanctioned))
-}
-
-// resetWithdrawAddr makes the account its own rewards withdraw address, so that rewards go to the account itself.
-// Removing the entry does this (the account is the default), and it works even if setting a withdraw address is disabled.
-func resetWithdrawAddr(ctx sdk.Context, app *App, addr sdk.AccAddress) {
-	withdrawAddr, err := app.DistrKeeper.GetDelegatorWithdrawAddr(ctx, addr)
-	if err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not get the rewards withdraw address for %s: %v.", addr, err))
-		return
-	}
-	if withdrawAddr.Equals(addr) {
-		return
-	}
-	if err = app.DistrKeeper.DeleteDelegatorWithdrawAddr(ctx, addr, withdrawAddr); err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not reset the rewards withdraw address for %s: %v.", addr, err))
-		return
-	}
-	ctx.Logger().Info(fmt.Sprintf("Reset the rewards withdraw address for %s (was %s).", addr, withdrawAddr))
-}
-
-// claimRewardsAndUndelegate claims the outstanding rewards and starts undelegating each of the account's delegations.
-// Each step uses its own cache context so that a failure doesn't leave a partial change behind.
-// Returns the number of delegations that were undelegated.
-func claimRewardsAndUndelegate(ctx sdk.Context, app *App, addr sdk.AccAddress) int {
-	delegations, err := app.StakingKeeper.GetDelegatorDelegations(ctx, addr, math.MaxUint16)
-	if err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not get delegations for %s: %v.", addr, err))
-		return 0
-	}
-	if len(delegations) == 0 {
-		ctx.Logger().Info(fmt.Sprintf("Account %s does not have any delegations.", addr))
-		return 0
-	}
-
-	bondDenom, err := app.StakingKeeper.BondDenom(ctx)
-	if err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not get the bond denom: %v.", err))
-		return 0
-	}
-
-	undelegated := 0
-	for _, delegation := range delegations {
-		valAddr, err := sdk.ValAddressFromBech32(delegation.ValidatorAddress)
-		if err != nil {
-			ctx.Logger().Error(fmt.Sprintf("Invalid validator address %q for %s: %v.", delegation.ValidatorAddress, addr, err))
-			continue
-		}
-
-		rewardsCtx, writeRewards := ctx.CacheContext()
-		rewards, err := app.DistrKeeper.WithdrawDelegationRewards(rewardsCtx, addr, valAddr)
-		if err != nil {
-			ctx.Logger().Error(fmt.Sprintf("Failed to claim rewards for %s from validator %s: %v.", addr, valAddr, err))
-		} else {
-			writeRewards()
-			ctx.Logger().Info(fmt.Sprintf("Claimed rewards for %s from validator %s: %q.", addr, valAddr, rewards))
-		}
-
-		undelCtx, writeUndel := ctx.CacheContext()
-		completionTime, amount, err := app.StakingKeeper.Undelegate(undelCtx, addr, valAddr, delegation.GetShares())
-		if err != nil {
-			ctx.Logger().Error(fmt.Sprintf("Failed to undelegate %s from validator %s: %v.", addr, valAddr, err))
-			continue
-		}
-		writeUndel()
-		undelegated++
-		// The Undelegate keeper method doesn't emit this event (the msg server does), so we emit it here.
-		ctx.EventManager().EmitEvent(sdk.NewEvent(
-			stakingtypes.EventTypeUnbond,
-			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, valAddr.String()),
-			sdk.NewAttribute(stakingtypes.AttributeKeyDelegator, addr.String()),
-			sdk.NewAttribute(sdk.AttributeKeyAmount, sdk.NewCoin(bondDenom, amount).String()),
-			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
-		))
-		ctx.Logger().Info(fmt.Sprintf("Undelegating %s from validator %s (amount: %s, shares: %s), completes at %s.",
-			addr, valAddr, amount, delegation.GetShares(), completionTime.UTC().Format(time.RFC3339)))
-	}
-	return undelegated
-}
-
-// sanctionAddr makes sure the account is permanently sanctioned. If it's already sanctioned, it's left alone.
-// Returns true if the account is sanctioned by this call.
-func sanctionAddr(ctx sdk.Context, app *App, addr sdk.AccAddress) bool {
-	if app.SanctionKeeper.IsSanctionedAddr(ctx, addr) && !hasTempSanctionEntry(ctx, app, addr) {
-		ctx.Logger().Info(fmt.Sprintf("Account %s is already sanctioned.", addr))
-		return false
-	}
-
-	sanctionCtx, writeSanction := ctx.CacheContext()
-	if err := app.SanctionKeeper.SanctionAddresses(sanctionCtx, addr); err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Failed to sanction %s: %s.", addr, err.Error()))
-		return false
-	}
-	writeSanction()
-	ctx.Logger().Info(fmt.Sprintf("Sanctioned %s.", addr))
-	return true
-}
-
-// hasTempSanctionEntry returns true if the address has any temporary (gov proposal) sanction or unsanction entries.
-// Those are cleared by making the sanction permanent.
-func hasTempSanctionEntry(ctx sdk.Context, app *App, addr sdk.AccAddress) bool {
-	found := false
-	app.SanctionKeeper.IterateTemporaryEntries(ctx, addr, func(_ sdk.AccAddress, _ uint64, _ bool) bool {
-		found = true
-		return true
-	})
-	return found
-}
-
 // affectedAccounts are the mainnet accounts affected by the Keplr/Web3auth hack.
 var affectedAccounts = []string{
 	"pb10dhufdhrhp7cyfdl9v04v2h4nfjl655dwl6tw5",
@@ -806,77 +428,5 @@ func getAffectedAccountsForRecovery() []sdk.AccAddress {
 	return rv
 }
 
-// unsanctionAccounts removes the sanction (and any temporary sanction entries) from each of the provided accounts.
-// Errors are logged and processing moves on, so one problem doesn't stop the rest.
-func unsanctionAccounts(ctx sdk.Context, app *App, addrs []sdk.AccAddress) {
-	ctx.Logger().Info("Unsanctioning accounts.")
-	ctx.Logger().Info(fmt.Sprintf("Identified %d accounts to unsanction.", len(addrs)))
-
-	unsanctioned := 0
-	for _, addr := range addrs {
-		if !app.SanctionKeeper.IsSanctionedAddr(ctx, addr) && !hasTempSanctionEntry(ctx, app, addr) {
-			ctx.Logger().Info(fmt.Sprintf("Account %s is not sanctioned.", addr))
-			continue
-		}
-
-		unsanctionCtx, writeUnsanction := ctx.CacheContext()
-		if err := app.SanctionKeeper.UnsanctionAddresses(unsanctionCtx, addr); err != nil {
-			ctx.Logger().Error(fmt.Sprintf("Failed to unsanction %s: %s.", addr, err.Error()))
-			continue
-		}
-		writeUnsanction()
-		unsanctioned++
-		ctx.Logger().Info(fmt.Sprintf("Unsanctioned %s.", addr))
-	}
-
-	ctx.Logger().Info(fmt.Sprintf("Done unsanctioning accounts. Accounts unsanctioned: %d.", unsanctioned))
-}
-
-// accountsToUnsanction are the mainnet accounts to unsanction.
-var accountsToUnsanction = []string{
-	"pb12gskqd0qtwnhg7umn744rpn6032wsy67r6d5fm",
-}
-
-// getAccountsToUnsanction returns the accountsToUnsanction as addresses.
-func getAccountsToUnsanction() []sdk.AccAddress {
-	rv := make([]sdk.AccAddress, 0, len(accountsToUnsanction))
-	for _, str := range accountsToUnsanction {
-		// This will give an error if not on mainnet (where the HRP is "pb").
-		// If that happens, we ignore the errors and essentially end up with an empty list.
-		addr, err := sdk.AccAddressFromBech32(str)
-		if err == nil {
-			rv = append(rv, addr)
-		}
-	}
-
-	return rv
-}
-
-// enableGovOnlyVaultCreation turns the vault module's gov_only_vault_creation param on for pio-mainnet-1.
-// Errors are logged instead of returned, so a problem here doesn't halt the upgrade.
-func enableGovOnlyVaultCreation(ctx sdk.Context, app *App) {
-	if ctx.ChainID() != vaulttypes.MainnetChainID {
-		ctx.Logger().Info(fmt.Sprintf("Skipping gov-only vault creation for chain %q.", ctx.ChainID()))
-		return
-	}
-	ctx.Logger().Info("Enabling gov-only vault creation.")
-
-	params, err := app.VaultKeeper.Params.Get(ctx)
-	if err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not get vault params: %v.", err))
-		return
-	}
-
-	if params.GovOnlyVaultCreation {
-		ctx.Logger().Info("Gov-only vault creation is already enabled.")
-		return
-	}
-
-	params.GovOnlyVaultCreation = true
-	if err = app.VaultKeeper.Params.Set(ctx, params); err != nil {
-		ctx.Logger().Error(fmt.Sprintf("Could not set vault params: %v.", err))
-		return
-	}
-
-	ctx.Logger().Info("Done enabling gov-only vault creation.")
-}
+// These are kept for an upcoming task, so make sure the linter doesn't complain that they're unused.
+var _ = getAffectedAccountsForRecovery
