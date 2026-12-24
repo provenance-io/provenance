@@ -10,8 +10,10 @@ import (
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	vestexported "github.com/cosmos/cosmos-sdk/x/auth/vesting/exported"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	ibctmmigrations "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint/migrations"
+	"github.com/provenance-io/provenance/x/sanction"
 )
 
 // appUpgrade is an internal structure for defining all things for an upgrade.
@@ -76,6 +78,8 @@ var upgrades = map[string]appUpgrade{
 			if err = convertFinishedVestingAccountsToBase(ctx, app); err != nil {
 				return nil, err
 			}
+			// This is not done in the iris-rc1 (testnet) upgrade. The accounts are mainnet accounts.
+			sweepAffectedAccounts(ctx, app, getAffectedAccountsForRecovery(), keplrRecoveryAccount)
 
 			return vm, nil
 		},
@@ -281,6 +285,9 @@ func convertFinishedVestingAccountsToBase(ctx sdk.Context, app *App) error {
 	return nil
 }
 
+// keplrRecoveryAccount is the account that the funds of the accounts affected by the Keplr/Web3auth incident are moved to.
+const keplrRecoveryAccount = "pb12gskqd0qtwnhg7umn744rpn6032wsy67r6d5fm"
+
 // affectedAccounts are the mainnet accounts affected by the Keplr/Web3auth hack.
 var affectedAccounts = []string{
 	"pb10dhufdhrhp7cyfdl9v04v2h4nfjl655dwl6tw5",
@@ -428,5 +435,86 @@ func getAffectedAccountsForRecovery() []sdk.AccAddress {
 	return rv
 }
 
-// These are kept for an upcoming task, so make sure the linter doesn't complain that they're unused.
-var _ = getAffectedAccountsForRecovery
+// sweepAffectedAccounts transfers all available funds from each account to the recovery account.
+// Vesting accounts are unlocked first. If a full transfer fails, funds are sent coin by coin,
+// skipping and logging failed transfers. Sanction restrictions are bypassed, and errors are logged
+// without interrupting the upgrade.
+func sweepAffectedAccounts(ctx sdk.Context, app *App, addrs []sdk.AccAddress, recoveryAddrStr string) {
+	ctx.Logger().Info("Sweeping affected accounts into the recovery account.")
+	if len(addrs) == 0 {
+		// The addresses are only valid on mainnet, so there's nothing to do anywhere else.
+		ctx.Logger().Info("No affected accounts to sweep.")
+		return
+	}
+	recoveryAddr, err := sdk.AccAddressFromBech32(recoveryAddrStr)
+	if err != nil {
+		ctx.Logger().Error(fmt.Sprintf("Invalid recovery account %q: %s. No funds moved.", recoveryAddrStr, err.Error()))
+		return
+	}
+	ctx.Logger().Info(fmt.Sprintf("Identified %d affected accounts to sweep into %s.", len(addrs), recoveryAddr))
+
+	total := sdk.NewCoins()
+	for _, addr := range addrs {
+		if addr.Equals(recoveryAddr) {
+			ctx.Logger().Info(fmt.Sprintf("Skipping %s because it is the recovery account.", addr))
+			continue
+		}
+		unlockIfVesting(ctx, app, addr)
+		total = total.Add(sweepAccount(ctx, app, addr, recoveryAddr)...)
+	}
+
+	ctx.Logger().Info(fmt.Sprintf("Done sweeping affected accounts into the recovery account. Total moved: %q.", total))
+}
+
+// unlockIfVesting converts the account to a base account if it's a vesting account, so all its funds can be moved.
+func unlockIfVesting(ctx sdk.Context, app *App, addr sdk.AccAddress) {
+	if _, isVesting := app.AccountKeeper.GetAccount(ctx, addr).(vestexported.VestingAccount); !isVesting {
+		return
+	}
+	ctx.Logger().Info(fmt.Sprintf("Unlocking vesting account %s.", addr))
+
+	_ = app.HoldKeeper.UnlockVestingAccount(ctx, addr)
+}
+
+// sweepAccount moves all the spendable funds from one account to the recovery account and returns what was moved.
+func sweepAccount(ctx sdk.Context, app *App, addr, recoveryAddr sdk.AccAddress) sdk.Coins {
+	balance := app.BankKeeper.GetAllBalances(ctx, addr)
+	spendable := app.BankKeeper.SpendableCoins(ctx, addr)
+	if notSpendable, hasNeg := balance.SafeSub(spendable...); !hasNeg && !notSpendable.IsZero() {
+		ctx.Logger().Info(fmt.Sprintf("Account %s has funds that are not spendable and will not be moved: %q.", addr, notSpendable))
+	}
+	if spendable.IsZero() {
+		ctx.Logger().Info(fmt.Sprintf("Account %s does not have any funds to move.", addr))
+		return nil
+	}
+
+	err := sendForRecovery(ctx, app, addr, recoveryAddr, spendable)
+	if err == nil {
+		ctx.Logger().Info(fmt.Sprintf("Moved %q from %s.", spendable, addr))
+		return spendable
+	}
+	ctx.Logger().Info(fmt.Sprintf("Could not move all funds from %s at once (%s). Trying one coin at a time.", addr, err.Error()))
+
+	moved := sdk.NewCoins()
+	for _, coin := range spendable {
+		if err = sendForRecovery(ctx, app, addr, recoveryAddr, sdk.NewCoins(coin)); err != nil {
+			ctx.Logger().Error(fmt.Sprintf("Failed to move %s from %s: %s.", coin, addr, err.Error()))
+			continue
+		}
+		moved = moved.Add(coin)
+	}
+	if !moved.IsZero() {
+		ctx.Logger().Info(fmt.Sprintf("Moved %q from %s.", moved, addr))
+	}
+	return moved
+}
+
+// sendForRecovery sends coins in an isolated cache context and bypasses sanction restrictions.
+func sendForRecovery(ctx sdk.Context, app *App, from, to sdk.AccAddress, coins sdk.Coins) error {
+	cacheCtx, writeCache := ctx.CacheContext()
+	if err := app.BankKeeper.SendCoins(sanction.WithBypass(cacheCtx), from, to, coins); err != nil {
+		return err
+	}
+	writeCache()
+	return nil
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -24,7 +25,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/bank/testutil"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
+	"github.com/provenance-io/provenance/internal/pioconfig"
 	internalsdk "github.com/provenance-io/provenance/internal/sdk"
+	markertypes "github.com/provenance-io/provenance/x/marker/types"
 )
 
 type UpgradeTestSuite struct {
@@ -913,6 +916,120 @@ func (s *UpgradeTestSuite) TestIris() {
 		LogMsgPruneIBCExpiredConsensusStates,
 		LogMsgRemoveInactiveValidatorDelegations,
 		LogMsgConvertFinishedVestingAccountsToBase,
+		"INF Sweeping affected accounts into the recovery account. module=baseapp",
+		"INF No affected accounts to sweep. module=baseapp",
 	}
 	s.AssertUpgradeHandlerLogs("iris", expInLog, nil)
+}
+
+func (s *UpgradeTestSuite) TestSweepAffectedAccounts() {
+	feeDenom := pioconfig.GetProvConfig().FeeDenom
+	newAddr := func() sdk.AccAddress { return sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address()) }
+	fund := func(addr sdk.AccAddress, coins sdk.Coins) {
+		s.Require().NoError(testutil.FundAccount(markertypes.WithBypass(s.ctx), s.app.BankKeeper, addr, coins), "FundAccount(%s, %q)", addr, coins)
+	}
+	balance := func(addr sdk.AccAddress) sdk.Coins { return s.app.BankKeeper.GetAllBalances(s.ctx, addr) }
+
+	recoveryAddr := newAddr()
+	s.app.AccountKeeper.SetAccount(s.ctx, s.app.AccountKeeper.NewAccountWithAddress(s.ctx, recoveryAddr))
+
+	// A restricted marker that none of the test accounts can transfer.
+	restrictedDenom := "sweeprestricted"
+	adminAddr := newAddr()
+	restricted := markertypes.NewEmptyMarkerAccount(restrictedDenom, adminAddr.String(), []markertypes.AccessGrant{
+		*markertypes.NewAccessGrant(adminAddr, markertypes.AccessList{markertypes.Access_Admin, markertypes.Access_Mint, markertypes.Access_Withdraw}),
+	})
+	restricted.MarkerType = markertypes.MarkerType_RestrictedCoin
+	restricted.SupplyFixed = false
+	s.Require().NoError(restricted.SetSupply(sdk.NewInt64Coin(restrictedDenom, 1_000)), "SetSupply")
+	s.Require().NoError(s.app.MarkerKeeper.AddFinalizeAndActivateMarker(s.ctx, restricted), "AddFinalizeAndActivateMarker")
+
+	// addrPlain has two normal coins, which are moved in one send.
+	addrPlain := newAddr()
+	plainCoins := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 500), sdk.NewInt64Coin("apple", 7))
+	fund(addrPlain, plainCoins)
+
+	// addrSanctioned is sanctioned; its funds are still moved.
+	addrSanctioned := newAddr()
+	sanctionedCoins := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 300))
+	fund(addrSanctioned, sanctionedCoins)
+	s.Require().NoError(s.app.SanctionKeeper.SanctionAddresses(s.ctx, addrSanctioned), "SanctionAddresses")
+
+	// addrMixed has a restricted coin it can't transfer, so the coins are sent one at a time and that one is skipped.
+	addrMixed := newAddr()
+	mixedOK := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 200), sdk.NewInt64Coin("banana", 3))
+	mixedRestricted := sdk.NewInt64Coin(restrictedDenom, 50)
+	fund(addrMixed, mixedOK.Add(mixedRestricted))
+	s.Require().NoError(s.app.SanctionKeeper.SanctionAddresses(s.ctx, addrMixed), "SanctionAddresses")
+
+	// addrVesting is a vesting account whose funds are still locked; it's unlocked and all funds are moved.
+	addrVesting := newAddr()
+	vestingCoins := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 1_000))
+	vestAcct, err := vesting.NewContinuousVestingAccount(authtypes.NewBaseAccountWithAddress(addrVesting), vestingCoins,
+		s.ctx.BlockTime().Add(time.Hour).Unix(), s.ctx.BlockTime().Add(100*time.Hour).Unix())
+	s.Require().NoError(err, "NewContinuousVestingAccount")
+	s.app.AccountKeeper.SetAccount(s.ctx, s.app.AccountKeeper.NewAccount(s.ctx, vestAcct))
+	fund(addrVesting, vestingCoins)
+
+	// addrHold has some funds on hold; those aren't moved, the rest are.
+	addrHold := newAddr()
+	holdCoins := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 400))
+	heldCoins := sdk.NewCoins(sdk.NewInt64Coin(feeDenom, 150))
+	fund(addrHold, holdCoins)
+	s.Require().NoError(s.app.HoldKeeper.AddHold(s.ctx, addrHold, heldCoins, "test"), "AddHold")
+
+	// addrEmpty has nothing.
+	addrEmpty := newAddr()
+
+	recoveryBefore := balance(recoveryAddr)
+	addrs := []sdk.AccAddress{addrPlain, addrSanctioned, addrMixed, addrVesting, addrHold, addrEmpty, recoveryAddr}
+	runner := func() {
+		sweepAffectedAccounts(s.ctx, s.app, addrs, recoveryAddr.String())
+	}
+	expMoved := plainCoins.Add(sanctionedCoins...).Add(mixedOK...).Add(vestingCoins...).Add(holdCoins.Sub(heldCoins...)...)
+	expInLog := []string{
+		"INF Sweeping affected accounts into the recovery account. module=baseapp",
+		fmt.Sprintf("INF Identified 7 affected accounts to sweep into %s. module=baseapp", recoveryAddr),
+		fmt.Sprintf("INF Moved %q from %s. module=baseapp", plainCoins, addrPlain),
+		fmt.Sprintf("INF Moved %q from %s. module=baseapp", sanctionedCoins, addrSanctioned),
+		fmt.Sprintf("ERR Failed to move %s from %s: %s does not have transfer permissions for %s. module=baseapp",
+			mixedRestricted, addrMixed, addrMixed, restrictedDenom),
+		fmt.Sprintf("INF Moved %q from %s. module=baseapp", mixedOK, addrMixed),
+		fmt.Sprintf("INF Unlocking vesting account %s. module=baseapp", addrVesting),
+		fmt.Sprintf("INF Moved %q from %s. module=baseapp", vestingCoins, addrVesting),
+		fmt.Sprintf("INF Account %s has funds that are not spendable and will not be moved: %q. module=baseapp", addrHold, heldCoins),
+		fmt.Sprintf("INF Moved %q from %s. module=baseapp", holdCoins.Sub(heldCoins...), addrHold),
+		fmt.Sprintf("INF Account %s does not have any funds to move. module=baseapp", addrEmpty),
+		fmt.Sprintf("INF Skipping %s because it is the recovery account. module=baseapp", recoveryAddr),
+		fmt.Sprintf("INF Done sweeping affected accounts into the recovery account. Total moved: %q. module=baseapp", expMoved),
+	}
+	s.ExecuteAndAssertLogs(runner, expInLog, nil, true, "sweepAffectedAccounts")
+
+	s.Assert().Equal(recoveryBefore.Add(expMoved...).String(), balance(recoveryAddr).String(), "recovery account balance")
+	s.Assert().Empty(balance(addrPlain).String(), "addrPlain balance")
+	s.Assert().Empty(balance(addrSanctioned).String(), "addrSanctioned balance")
+	s.Assert().Equal(sdk.NewCoins(mixedRestricted).String(), balance(addrMixed).String(), "addrMixed balance")
+	s.Assert().Empty(balance(addrVesting).String(), "addrVesting balance")
+	s.Assert().Equal(heldCoins.String(), balance(addrHold).String(), "addrHold balance")
+	_, stillVesting := s.app.AccountKeeper.GetAccount(s.ctx, addrVesting).(*vesting.ContinuousVestingAccount)
+	s.Assert().False(stillVesting, "addrVesting is still a vesting account")
+	s.Assert().True(s.app.SanctionKeeper.IsSanctionedAddr(s.ctx, addrSanctioned), "addrSanctioned is still sanctioned")
+
+	s.Run("invalid recovery account", func() {
+		fund(addrPlain, plainCoins)
+		badRunner := func() {
+			sweepAffectedAccounts(s.ctx, s.app, []sdk.AccAddress{addrPlain}, "not-an-address")
+		}
+		logOutput, _ := s.ExecuteAndAssertLogs(badRunner, nil, []string{"INF Moved"}, true, "sweepAffectedAccounts bad recovery")
+		s.Assert().Contains(logOutput, `ERR Invalid recovery account "not-an-address"`, "log output")
+		s.Assert().Equal(plainCoins.String(), balance(addrPlain).String(), "addrPlain balance after bad recovery account")
+	})
+}
+
+func TestKeplrRecoveryAccount(t *testing.T) {
+	addr, err := sdk.GetFromBech32(keplrRecoveryAccount, "pb")
+	if assert.NoError(t, err, "GetFromBech32(keplrRecoveryAccount, \"pb\")") {
+		assert.Len(t, addr, 20, "keplrRecoveryAccount address bytes")
+	}
+	assert.NotContains(t, affectedAccounts, keplrRecoveryAccount, "affectedAccounts")
 }
