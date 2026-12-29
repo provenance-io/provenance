@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
 	registrytypes "github.com/provenance-io/provenance/x/registry/types"
 )
 
@@ -29,7 +30,13 @@ func (a *Asset) Validate() error {
 	if err := registrytypes.ValidateNftID(a.Id); err != nil {
 		errs = append(errs, fmt.Errorf("invalid id: %w", err))
 	}
+	if err := validateNotMetadataAddress(a.ClassId); err != nil {
+		errs = append(errs, fmt.Errorf("invalid class_id: %w", err))
+	}
 
+	if err := validateNotMetadataAddress(a.Id); err != nil {
+		errs = append(errs, fmt.Errorf("invalid id: %w", err))
+	}
 	if err := registrytypes.ValidateStringLength(a.Uri, 0, MaxLenURI); err != nil {
 		errs = append(errs, fmt.Errorf("invalid uri: %w", err))
 	}
@@ -57,6 +64,9 @@ func (c *AssetClass) Validate() error {
 
 	var errs []error
 	if err := registrytypes.ValidateClassID(c.Id); err != nil {
+		errs = append(errs, fmt.Errorf("invalid id: %w", err))
+	}
+	if err := validateNotMetadataAddress(c.Id); err != nil {
 		errs = append(errs, fmt.Errorf("invalid id: %w", err))
 	}
 
@@ -137,5 +147,15 @@ func validateJSONSchema(data string) error {
 		return fmt.Errorf("type is required")
 	}
 
+	return nil
+}
+
+// validateNotMetadataAddress returns an error if the id is a metadata address (e.g. a scope or scope specification).
+// In the registry and ledger modules, those ids identify metadata scopes, so new asset classes and assets (in x/nft)
+// can't use them. Otherwise, the same key could refer to both an x/nft asset and a metadata scope.
+func validateNotMetadataAddress(id string) error {
+	if _, _, err := metadatatypes.ParseMetadataAddressFromBech32(id); err == nil {
+		return fmt.Errorf("%q is a metadata address, which cannot be used here", id)
+	}
 	return nil
 }

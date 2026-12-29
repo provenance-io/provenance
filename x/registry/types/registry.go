@@ -235,6 +235,21 @@ func MetadataScopeID(bech32String string) (metadataTypes.MetadataAddress, bool) 
 	return addr, hrp == metadataTypes.PrefixScope
 }
 
+// MetadataScopeKey returns the scope address if the asset class id and nft id together identify a metadata scope.
+// That is the case only when the asset class id is a scope specification address AND the nft id is a scope address.
+// Any other pair identifies an x/nft class and NFT, even if one of the two ids looks like a metadata address.
+// Deciding on the pair (instead of the nft id alone) keeps x/nft assets and metadata scopes from being mixed up.
+func MetadataScopeKey(assetClassID, nftID string) (metadataTypes.MetadataAddress, bool) {
+	if _, isScopeSpec := MetadataScopeSpecID(assetClassID); !isScopeSpec {
+		return nil, false
+	}
+	scopeID, isScope := MetadataScopeID(nftID)
+	if !isScope {
+		return nil, false
+	}
+	return scopeID, true
+}
+
 // MetadataScopeSpecID returns the metadata address for a given bech32 string.
 // The bool is true if it's for a scope spec, false if other or invalid.
 func MetadataScopeSpecID(bech32String string) (metadataTypes.MetadataAddress, bool) {

@@ -9,10 +9,10 @@ import (
 )
 
 // HasNFT checks if an NFT exists in either the metadata or nft module.
-// If the assetClassId is a metadata scope, it will check if the scope exists.
-// Otherwise, it will check if the NFT exists in the nft module.
+// If the asset class id is a scope specification and the nft id is a scope, it checks if the scope exists.
+// Otherwise, it checks if the NFT exists in the nft module (for that exact class and nft id).
 func (k Keeper) HasNFT(ctx context.Context, assetClassID, nftID *string) bool {
-	metadataAddress, isMetadataScope := types.MetadataScopeID(*nftID)
+	metadataAddress, isMetadataScope := types.MetadataScopeKey(*assetClassID, *nftID)
 	if isMetadataScope {
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
 		_, found := k.MetadataKeeper.GetScope(sdkCtx, metadataAddress)
@@ -42,10 +42,10 @@ func (k Keeper) AssetClassExists(ctx context.Context, assetClassID *string) bool
 }
 
 // GetNFTOwner returns the owner of an NFT.
-// If the assetClassId is a metadata scope, it will return the owner of the scope.
-// Otherwise, it will return the owner of the NFT from the nft module.
+// If the asset class id is a scope specification and the nft id is a scope, it returns the scope's value owner.
+// Otherwise, it returns the owner of the NFT from the nft module (for that exact class and nft id).
 func (k Keeper) GetNFTOwner(ctx context.Context, assetClassID, nftID *string) sdk.AccAddress {
-	metadataAddress, isMetadataScope := types.MetadataScopeID(*nftID)
+	metadataAddress, isMetadataScope := types.MetadataScopeKey(*assetClassID, *nftID)
 	if isMetadataScope {
 		sdkCtx := sdk.UnwrapSDKContext(ctx)
 

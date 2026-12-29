@@ -4,10 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	metadatatypes "github.com/provenance-io/provenance/x/metadata/types"
+	"github.com/provenance-io/provenance/x/registry/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/provenance-io/provenance/x/registry/types"
 )
 
 func TestRegistryKey_String(t *testing.T) {
@@ -730,6 +731,38 @@ func TestMetadataScopeSpecID(t *testing.T) {
 			assert.Equal(t, tc.expectedIsScopeSpec, isScopeSpec)
 			if tc.expectedIsScopeSpec {
 				assert.NotNil(t, addr)
+			}
+		})
+	}
+}
+func TestMetadataScopeKey(t *testing.T) {
+	specID := metadatatypes.ScopeSpecMetadataAddress(uuid.New())
+	scopeID := metadatatypes.ScopeMetadataAddress(uuid.New())
+
+	tests := []struct {
+		name     string
+		classID  string
+		nftID    string
+		expAddr  metadatatypes.MetadataAddress
+		expScope bool
+	}{
+		{name: "scope spec and scope", classID: specID.String(), nftID: scopeID.String(), expAddr: scopeID, expScope: true},
+		{name: "nft class and scope", classID: "some-class", nftID: scopeID.String()},
+		{name: "scope spec and nft id", classID: specID.String(), nftID: "some-nft"},
+		{name: "nft class and nft id", classID: "some-class", nftID: "some-nft"},
+		{name: "scope and scope", classID: scopeID.String(), nftID: scopeID.String()},
+		{name: "scope spec and scope spec", classID: specID.String(), nftID: specID.String()},
+		{name: "empty", classID: "", nftID: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, isScope := types.MetadataScopeKey(tc.classID, tc.nftID)
+			assert.Equal(t, tc.expScope, isScope, "MetadataScopeKey bool")
+			if tc.expScope {
+				assert.Equal(t, tc.expAddr, addr, "MetadataScopeKey address")
+			} else {
+				assert.Nil(t, addr, "MetadataScopeKey address")
 			}
 		})
 	}

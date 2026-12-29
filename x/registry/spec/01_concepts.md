@@ -33,6 +33,11 @@ The different roles available are defined in the `RegistryRole` enum.
 ### RegistryKey
 
 A `RegistryKey` contains the information that uniquely identifies an NFT.
+A key can refer to either an NFT (from the `x/nft` module) or a metadata scope:
+
+- If the `asset_class_id` is a scope specification address and the `nft_id` is a scope address, the key refers to that
+  metadata scope, and the scope's value owner is the owner.
+- Otherwise, the key refers to the NFT with exactly that class id and NFT id, and that NFT's owner is the owner.
 
 +++ https://github.com/provenance-io/provenance/blob/v1.26.0/proto/provenance/registry/v1/registry.proto#L37-L52
 
