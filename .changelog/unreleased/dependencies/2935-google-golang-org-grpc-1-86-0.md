@@ -1,0 +1,9 @@
+* `cloud.google.com/go/compute/metadata` bumped to v0.10.0 (from v0.9.0) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `github.com/GoogleCloudPlatform/opentelemetry-operations-go/detectors/gcp` bumped to v1.38.0 (from v1.35.0) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `github.com/envoyproxy/go-control-plane/envoy` bumped to v1.40.1-0.20261014170222-9c4befd3c419 (from v1.39.1-0.20260819172001-e6e3fd93e4be) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `github.com/spiffe/go-spiffe/v2` bumped to v2.8.2 (from v2.8.1) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `go.opentelemetry.io/contrib/detectors/gcp` bumped to v1.46.0 (from v1.45.0) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `golang.org/x/oauth2` bumped to v0.37.0 (from v0.36.0) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `google.golang.org/genproto/googleapis/api` bumped to v0.0.0-20260921155816-b14227669459 (from v0.0.0-20260817212433-ac3dfec99bb1) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `google.golang.org/genproto/googleapis/rpc` bumped to v0.0.0-20260921155816-b14227669459 (from v0.0.0-20260817212433-ac3dfec99bb1) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
+* `google.golang.org/grpc` bumped to v1.86.0 (from v1.85.0) [PR 2935](https://github.com/provenance-io/provenance/pull/2935).
